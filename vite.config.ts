@@ -11,4 +11,7 @@ export default defineConfig({
     outDir: '../../dist/web',
     emptyOutDir: true,
   },
+  worker: {
+    format: 'es',
+  },
 });
