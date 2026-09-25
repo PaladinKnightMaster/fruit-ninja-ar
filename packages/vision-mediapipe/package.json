@@ -10,6 +10,7 @@
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
-    "@camera-slice/contracts": "workspace:*"
+    "@camera-slice/contracts": "workspace:*",
+    "@mediapipe/tasks-vision": "1.0.1"
   }
 }

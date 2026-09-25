@@ -16,3 +16,17 @@ export interface NormalizedGameplayVec2 {
   x: number;
   y: number;
 }
+
+/**
+ * Landmark position in the analyzed camera frame.
+ *
+ * Coordinate space: normalized image coordinates. Origin is the top-left of
+ * the upright frame, +x points right, and +y points down. MediaPipe's
+ * normalized landmarks use this space. Values are typically in [0, 1].
+ * This is not gameplay input until input-core mirrors it into
+ * `NormalizedGameplayVec2`.
+ */
+export interface NormalizedImageVec2 {
+  x: number;
+  y: number;
+}

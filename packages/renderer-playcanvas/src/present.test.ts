@@ -120,6 +120,14 @@ describe('presentPointer', () => {
     expect(visual).toEqual({ visible: true, position: { x: 0.2, y: 0.3 } });
   });
 
+  it('draws a camera sample with the same marker as a mouse sample', () => {
+    const mouse = presentPointer(pointer());
+    const camera = presentPointer(
+      pointer({ confidence: 0.42, continuous: false, slashActive: false, speed: 0 }),
+    );
+    expect(camera).toEqual({ visible: true, position: mouse.position });
+  });
+
   it('hides a non-finite tracked point', () => {
     expect(presentPointer(pointer({ position: { x: Number.POSITIVE_INFINITY, y: 0.2 } })).visible).toBe(false);
   });

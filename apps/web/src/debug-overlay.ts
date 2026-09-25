@@ -39,15 +39,24 @@ export function countActiveFruit(fruits: readonly FruitState[]): number {
   return count;
 }
 
+/** Camera frame counters and the last Hand Landmarker duration. Null while the mouse is the pointer. */
+export interface DebugVisionStats {
+  framesSubmitted: number;
+  framesSkipped: number;
+  /** Null until `detectForVideo` has completed once. */
+  inferenceMs: number | null;
+}
+
 /**
  * Text for the development overlay. An empty string means the control is off,
- * so the shell draws nothing. Camera and vision rows are omitted in this phase.
+ * so the shell draws nothing.
  */
 export function formatDebugOverlay(input: {
   visible: boolean;
   counters: GameDebugCounters;
   pointer: PointerState | null;
   activeFruitCount: number;
+  vision: DebugVisionStats | null;
 }): string {
   if (!input.visible) {
     return '';
@@ -69,6 +78,10 @@ export function formatDebugOverlay(input: {
     `speed: ${formatNumber(pointer?.speed, 6)}`,
     `slash active: ${pointer ? (pointer.slashActive ? 'yes' : 'no') : '—'}`,
     `tracking state: ${pointer?.trackingState ?? '—'}`,
+    `confidence: ${formatNumber(pointer?.confidence, 3)}`,
+    `frames submitted: ${input.vision ? String(input.vision.framesSubmitted) : '—'}`,
+    `frames skipped: ${input.vision ? String(input.vision.framesSkipped) : '—'}`,
+    `inference time: ${input.vision ? formatInference(input.vision.inferenceMs) : '—'}`,
     `active fruit count: ${input.activeFruitCount}`,
   ].join('\n');
 }
@@ -133,4 +146,11 @@ function formatNumber(value: number | undefined, digits: number): string {
     return '—';
   }
   return value.toFixed(digits);
+}
+
+function formatInference(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) {
+    return '—';
+  }
+  return `${value.toFixed(3)} ms`;
 }

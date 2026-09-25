@@ -64,8 +64,10 @@ export function presentTarget(
 }
 
 /**
- * Pointer marker. Lost tracking hides it.
+ * Pointer marker shared by mouse and camera samples.
+ * Lost tracking hides it.
  * A discontinuous sample still shows the current point and never a connecting stroke.
+ * This marker is not the camera image.
  */
 export function presentPointer(pointer: PointerState | null): PointerVisual {
   if (!pointer || pointer.trackingState !== 'tracked' || !isFiniteVec(pointer.position)) {

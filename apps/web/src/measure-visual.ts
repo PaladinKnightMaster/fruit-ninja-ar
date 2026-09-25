@@ -1,5 +1,7 @@
 import type { FruitState, GameEvent, PointerState } from '@camera-slice/contracts';
 import type { GameDebugCounters } from '@camera-slice/game-core';
+import { createCameraCapture } from '@camera-slice/input-camera';
+import type { CameraCapture } from '@camera-slice/input-camera';
 import { createMinimalMouseScene } from '@camera-slice/renderer-playcanvas';
 import type { SceneFrame, SceneUpdateRecord } from '@camera-slice/renderer-playcanvas';
 import { mountDevelopmentDebug } from './debug-panel';
@@ -85,12 +87,14 @@ const wholeDebug: DebugFrame = {
   counters,
   pointer,
   fruits: [activeFruit],
+  vision: null,
 };
 
 const slicedDebug: DebugFrame = {
   counters,
   pointer,
   fruits: [slicedFruit],
+  vision: null,
 };
 
 type BurstPhase = 'whole' | 'sliced' | 'other';
@@ -119,6 +123,12 @@ interface SliceBurstMeasureSuccess {
   pointerFrames: number;
   debugCanvasInk: number;
   debugCanvasHidden: boolean;
+  previewDefaultHidden: boolean;
+  previewHiddenFrames: number;
+  previewShownFrames: number;
+  previewHiddenFrameMs: number[];
+  previewShownFrameMs: number[];
+  previewIsGameCanvas: boolean;
   updateMs: number[];
   frameMs: number[];
   canvasMs: number[];
@@ -215,6 +225,8 @@ async function run(): Promise<void> {
   const updateMs: number[] = [];
   const frameMs: number[] = [];
   const canvasMs: number[] = [];
+  const previewHiddenFrameMs: number[] = [];
+  const previewShownFrameMs: number[] = [];
   let acceptingCanvas = false;
   let hold: BurstPhase | null = null;
   let armed = false;
@@ -223,6 +235,11 @@ async function run(): Promise<void> {
   let wholeTargetFrames = 0;
   let slicedHalfFrames = 0;
   let pointerFrames = 0;
+  let previewHiddenFrames = 0;
+  let previewShownFrames = 0;
+  let previewIsGameCanvas = false;
+  let previewShownForFrame = false;
+  const previewHalf = measuredFrames / 2;
 
   const debug = mountDevelopmentDebug(document.body, {
     recordCanvas(record) {
@@ -256,6 +273,9 @@ async function run(): Promise<void> {
   window.__sliceBurstSeen = 0;
   window.__sliceBurstPhase = 'other';
 
+  const preview = await openHiddenPreview(canvas);
+  const previewDefaultHidden = previewFrameHidden(preview.video);
+
   let graphics: SliceBurstMeasureSuccess['graphics'] | null = null;
   const scene = await createMinimalMouseScene(canvas, {
     recordUpdate(record) {
@@ -275,6 +295,21 @@ async function run(): Promise<void> {
       if (record.pointerEnabled) {
         pointerFrames += 1;
       }
+      const video = preview.video;
+      if (isGameCanvas(video, canvas)) {
+        previewIsGameCanvas = true;
+      }
+      if (previewShownForFrame) {
+        previewShownFrameMs.push(record.frameMs);
+        if (previewFrameShown(video)) {
+          previewShownFrames += 1;
+        }
+      } else {
+        previewHiddenFrameMs.push(record.frameMs);
+        if (previewFrameHidden(video)) {
+          previewHiddenFrames += 1;
+        }
+      }
       recorded += 1;
       if (recorded === measuredFrames) {
         const ready = graphics;
@@ -291,6 +326,12 @@ async function run(): Promise<void> {
             wholeTargetFrames,
             slicedHalfFrames,
             pointerFrames,
+            previewDefaultHidden,
+            previewHiddenFrames,
+            previewShownFrames,
+            previewHiddenFrameMs,
+            previewShownFrameMs,
+            previewIsGameCanvas,
             updateMs,
             frameMs,
             canvasMs,
@@ -306,12 +347,58 @@ async function run(): Promise<void> {
   }
 
   scene.start(() => {
+    // The preview element stays a DOM video. It is not passed into the scene.
+    previewShownForFrame = recorded >= previewHalf;
+    preview.setDebugPreview(previewShownForFrame);
     const showSliced = hold === 'sliced' || (hold === null && recorded % 2 === 1);
     captureThisFrame = armed && hold === null && recorded < measuredFrames;
     acceptingCanvas = captureThisFrame;
     debug.paint(showSliced ? slicedDebug : wholeDebug);
     return showSliced ? slicedFrame : wholeFrame;
   });
+}
+
+async function openHiddenPreview(game: HTMLCanvasElement): Promise<CameraCapture> {
+  const capture = createCameraCapture({
+    onFrame: () => undefined,
+    parent: document.body,
+  });
+  await capture.open();
+  const video = capture.video;
+  if (!video || isGameCanvas(video, game)) {
+    throw new Error('camera preview replaced the game canvas');
+  }
+  if (!previewFrameHidden(video) || video.parentElement !== document.body) {
+    throw new Error('camera preview was visible without the debug flag');
+  }
+  const started = performance.now();
+  while (video.videoWidth < 1) {
+    if (performance.now() - started > 5000) {
+      throw new Error('camera preview produced no frame');
+    }
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+  }
+  return capture;
+}
+
+function isGameCanvas(element: Element | null, game: HTMLCanvasElement): boolean {
+  return element === game;
+}
+
+function previewFrameHidden(video: HTMLVideoElement | null): boolean {
+  return video !== null && video.hidden && video.style.cssText === '' && video.getAttribute('aria-hidden') === 'true';
+}
+
+function previewFrameShown(video: HTMLVideoElement | null): boolean {
+  return (
+    video !== null &&
+    !video.hidden &&
+    video.getAttribute('aria-hidden') === 'false' &&
+    video.style.cssText.includes('160px') &&
+    video.style.cssText.includes('120px')
+  );
 }
 
 function publish(input: {
@@ -322,6 +409,12 @@ function publish(input: {
   wholeTargetFrames: number;
   slicedHalfFrames: number;
   pointerFrames: number;
+  previewDefaultHidden: boolean;
+  previewHiddenFrames: number;
+  previewShownFrames: number;
+  previewHiddenFrameMs: number[];
+  previewShownFrameMs: number[];
+  previewIsGameCanvas: boolean;
   updateMs: number[];
   frameMs: number[];
   canvasMs: number[];
@@ -339,6 +432,12 @@ function publish(input: {
     frameSamples: input.frameMs.length,
     debugCanvasInkCount,
     debugCanvasHidden: input.visual.hidden,
+    previewDefaultHidden: input.previewDefaultHidden,
+    previewHiddenFrames: input.previewHiddenFrames,
+    previewShownFrames: input.previewShownFrames,
+    previewHiddenSamples: input.previewHiddenFrameMs.length,
+    previewShownSamples: input.previewShownFrameMs.length,
+    previewIsGameCanvas: input.previewIsGameCanvas,
     half,
   });
   if (reason) {
@@ -364,6 +463,12 @@ function publish(input: {
     pointerFrames: input.pointerFrames,
     debugCanvasInk: debugCanvasInkCount,
     debugCanvasHidden: input.visual.hidden,
+    previewDefaultHidden: input.previewDefaultHidden,
+    previewHiddenFrames: input.previewHiddenFrames,
+    previewShownFrames: input.previewShownFrames,
+    previewHiddenFrameMs: input.previewHiddenFrameMs,
+    previewShownFrameMs: input.previewShownFrameMs,
+    previewIsGameCanvas: input.previewIsGameCanvas,
     updateMs: input.updateMs,
     frameMs: input.frameMs,
     canvasMs: input.canvasMs,
@@ -382,6 +487,12 @@ function failureReason(input: {
   frameSamples: number;
   debugCanvasInkCount: number;
   debugCanvasHidden: boolean;
+  previewDefaultHidden: boolean;
+  previewHiddenFrames: number;
+  previewShownFrames: number;
+  previewHiddenSamples: number;
+  previewShownSamples: number;
+  previewIsGameCanvas: boolean;
   half: number;
 }): string | null {
   if (!input.debugStartedOff) {
@@ -408,6 +519,18 @@ function failureReason(input: {
   }
   if (input.debugCanvasInkCount < 20) {
     return `debug canvas drew no stroke or collider (${input.debugCanvasInkCount})`;
+  }
+  if (!input.previewDefaultHidden) {
+    return 'camera preview was visible before the debug flag';
+  }
+  if (input.previewIsGameCanvas) {
+    return 'camera preview was used as the game canvas';
+  }
+  if (input.previewHiddenFrames !== input.half || input.previewHiddenSamples !== input.half) {
+    return `preview hidden frames=${input.previewHiddenFrames} samples=${input.previewHiddenSamples}`;
+  }
+  if (input.previewShownFrames !== input.half || input.previewShownSamples !== input.half) {
+    return `preview shown frames=${input.previewShownFrames} samples=${input.previewShownSamples}`;
   }
   return null;
 }

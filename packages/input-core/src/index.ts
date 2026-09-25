@@ -7,3 +7,19 @@ export {
   derivePointerState,
 } from './derive-pointer';
 export type { NormalizedPointerObservation, PointerDeriveConfig } from './derive-pointer';
+export {
+  createExponentialPositionFilter,
+  defaultExponentialFilterConfig,
+} from './exponential-filter';
+export type { ExponentialFilterConfig, NormalizedGameplayFilter } from './exponential-filter';
+export { imageLandmarkToNormalizedGameplay } from './mirror';
+export type { ImageToGameplayOptions } from './mirror';
+export { createTrackingStateMachine } from './tracking-machine';
+export type {
+  TrackingDecision,
+  TrackingMachineConfig,
+  TrackingSample,
+  TrackingStateMachine,
+} from './tracking-machine';
+export { createVisionPointerProcessor } from './vision-pointer';
+export type { VisionPointerProcessor, VisionPointerProcessorOptions } from './vision-pointer';
