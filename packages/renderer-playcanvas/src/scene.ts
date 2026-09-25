@@ -1,0 +1,306 @@
+import type { FruitState, GameEvent, PointerState } from '@camera-slice/contracts';
+import {
+  AppBase,
+  AppOptions,
+  CameraComponentSystem,
+  Color,
+  DEVICETYPE_WEBGL2,
+  Entity,
+  PROJECTION_ORTHOGRAPHIC,
+  RESOLUTION_AUTO,
+  RenderComponentSystem,
+  StandardMaterial,
+  createGraphicsDevice,
+} from 'playcanvas';
+import type { GraphicsDevice } from 'playcanvas';
+import {
+  backgroundColor,
+  cameraDistance,
+  orthoHalfHeight,
+  pointerColor,
+  pointerMarkerRadius,
+  pointerPlaneZ,
+  primitiveSphereRadius,
+  sliceColor,
+  sliceHalfOffset,
+  targetColor,
+  targetPlaneZ,
+} from './scene-config';
+import {
+  gameplayPerpendicular,
+  gameplayToWorld,
+  sphereScaleForGameplayRadius,
+} from './gameplay-space';
+import type { WorldPoint } from './gameplay-space';
+import { hiddenTargetVisual, presentPointer, presentTarget } from './present';
+import type { TargetVisual } from './present';
+
+/** One frame of authoritative state. The scene does not produce these events. */
+export interface SceneFrame {
+  fruits: readonly FruitState[];
+  pointer: PointerState | null;
+  events: readonly GameEvent[];
+}
+
+export interface MinimalMouseScene {
+  /** Runs `step` once per engine frame, then applies the returned snapshot. */
+  start(step: () => SceneFrame): void;
+  dispose(): void;
+}
+
+/**
+ * Full-screen WebGL2 scene: one pooled target, a pointer marker, and a sliced pair.
+ * Hit tests stay in game-core. A visual failure does not call `step` again.
+ */
+export async function createMinimalMouseScene(canvas: HTMLCanvasElement): Promise<MinimalMouseScene> {
+  const device = await createWebGl2Device(canvas);
+  const app = new AppBase(canvas);
+
+  try {
+    const options = new AppOptions();
+    options.graphicsDevice = device;
+    options.componentSystems = [RenderComponentSystem, CameraComponentSystem];
+    options.resourceHandlers = [];
+    app.init(options);
+    app.setCanvasResolution(RESOLUTION_AUTO);
+
+    const camera = new Entity('camera');
+    camera.addComponent('camera', {
+      clearColor: new Color(backgroundColor.r, backgroundColor.g, backgroundColor.b, 1),
+      projection: PROJECTION_ORTHOGRAPHIC,
+      orthoHeight: orthoHalfHeight,
+      nearClip: 0.1,
+      farClip: cameraDistance + 10,
+    });
+    camera.setLocalPosition(0, 0, cameraDistance);
+    app.root.addChild(camera);
+    if (!camera.camera) {
+      throw new Error('PlayCanvas did not attach a camera');
+    }
+
+    const targetMaterial = createFlatMaterial(targetColor);
+    const sliceMaterial = createFlatMaterial(sliceColor);
+    const pointerMaterial = createFlatMaterial(pointerColor);
+    const whole = createSphere('target', targetMaterial, app);
+    const halfA = createSphere('slice-half-a', sliceMaterial, app);
+    const halfB = createSphere('slice-half-b', sliceMaterial, app);
+    const pointer = createSphere('pointer', pointerMaterial, app);
+
+    let targetVisual: TargetVisual = hiddenTargetVisual;
+    let started = false;
+    let disposed = false;
+    let reportedStepFailure = false;
+    let reportedVisualFailure = false;
+
+    function aspect(): number | null {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      if (!(width > 0) || !(height > 0)) {
+        return null;
+      }
+      return width / height;
+    }
+
+    function applyFrame(frame: SceneFrame): void {
+      const viewAspect = aspect();
+      targetVisual = presentTarget(targetVisual, frame.fruits, frame.events);
+      if (!viewAspect) {
+        hide(whole);
+        hide(halfA);
+        hide(halfB);
+        hide(pointer);
+        return;
+      }
+      placeTarget(whole, halfA, halfB, targetVisual, viewAspect);
+      placePointer(pointer, presentPointer(frame.pointer), viewAspect);
+    }
+
+    return {
+      start(step: () => SceneFrame): void {
+        if (started || disposed) {
+          return;
+        }
+        started = true;
+        app.on('update', () => {
+          if (disposed) {
+            return;
+          }
+          let frame: SceneFrame;
+          try {
+            frame = step();
+          } catch (error) {
+            if (!reportedStepFailure) {
+              reportedStepFailure = true;
+              console.error('Game step failed. The renderer will not invent a hit.', error);
+            }
+            return;
+          }
+          try {
+            applyFrame(frame);
+          } catch (error) {
+            if (!reportedVisualFailure) {
+              reportedVisualFailure = true;
+              console.error('PlayCanvas failed to show a frame. Gameplay hits stay in game-core.', error);
+            }
+          }
+        });
+        app.start();
+      },
+      dispose(): void {
+        if (disposed) {
+          return;
+        }
+        disposed = true;
+        targetMaterial.destroy();
+        sliceMaterial.destroy();
+        pointerMaterial.destroy();
+        app.destroy();
+      },
+    };
+  } catch (error) {
+    try {
+      app.destroy();
+    } catch {
+      device.destroy();
+    }
+    throw error;
+  }
+}
+
+function placeTarget(
+  whole: Entity,
+  halfA: Entity,
+  halfB: Entity,
+  visual: TargetVisual,
+  aspect: number,
+): void {
+  if (visual.appearance === 'hidden' || !visual.position) {
+    hide(whole);
+    hide(halfA);
+    hide(halfB);
+    return;
+  }
+
+  const scale = sphereScaleForGameplayRadius(
+    visual.colliderRadius,
+    aspect,
+    orthoHalfHeight,
+    primitiveSphereRadius,
+  );
+  if (!scale) {
+    hide(whole);
+    hide(halfA);
+    hide(halfB);
+    return;
+  }
+
+  if (visual.appearance === 'whole') {
+    const world = gameplayToWorld(visual.position, aspect, orthoHalfHeight);
+    if (!world) {
+      hide(whole);
+      hide(halfA);
+      hide(halfB);
+      return;
+    }
+    showSphere(whole, world, scale, targetPlaneZ);
+    hide(halfA);
+    hide(halfB);
+    return;
+  }
+
+  const axis = (visual.slashDirection && gameplayPerpendicular(visual.slashDirection)) || { x: 1, y: 0 };
+  const centerA = {
+    x: visual.position.x + axis.x * sliceHalfOffset,
+    y: visual.position.y + axis.y * sliceHalfOffset,
+  };
+  const centerB = {
+    x: visual.position.x - axis.x * sliceHalfOffset,
+    y: visual.position.y - axis.y * sliceHalfOffset,
+  };
+  const worldA = gameplayToWorld(centerA, aspect, orthoHalfHeight);
+  const worldB = gameplayToWorld(centerB, aspect, orthoHalfHeight);
+  if (!worldA || !worldB) {
+    hide(whole);
+    hide(halfA);
+    hide(halfB);
+    return;
+  }
+  hide(whole);
+  showSphere(halfA, worldA, scale, targetPlaneZ);
+  showSphere(halfB, worldB, scale, targetPlaneZ);
+}
+
+function placePointer(entity: Entity, visual: { visible: boolean; position: { x: number; y: number } | null }, aspect: number): void {
+  if (!visual.visible || !visual.position) {
+    hide(entity);
+    return;
+  }
+  const world = gameplayToWorld(visual.position, aspect, orthoHalfHeight);
+  const scale = sphereScaleForGameplayRadius(
+    pointerMarkerRadius,
+    aspect,
+    orthoHalfHeight,
+    primitiveSphereRadius,
+  );
+  if (!world || !scale) {
+    hide(entity);
+    return;
+  }
+  showSphere(entity, world, scale, pointerPlaneZ);
+}
+
+function showSphere(entity: Entity, world: WorldPoint, scale: { x: number; y: number; z: number }, z: number): void {
+  entity.enabled = true;
+  entity.setLocalPosition(world.x, world.y, z);
+  entity.setLocalScale(scale.x, scale.y, scale.z);
+}
+
+function hide(entity: Entity): void {
+  entity.enabled = false;
+}
+
+function createSphere(name: string, material: StandardMaterial, app: AppBase): Entity {
+  const entity = new Entity(name);
+  entity.addComponent('render', { type: 'sphere' });
+  const render = entity.render;
+  if (!render) {
+    throw new Error(`PlayCanvas did not attach a render component to ${name}`);
+  }
+  render.material = material;
+  render.castShadows = false;
+  render.receiveShadows = false;
+  entity.enabled = false;
+  app.root.addChild(entity);
+  return entity;
+}
+
+function createFlatMaterial(rgb: { r: number; g: number; b: number }): StandardMaterial {
+  const material = new StandardMaterial();
+  material.diffuse = new Color(rgb.r, rgb.g, rgb.b);
+  material.emissive = new Color(rgb.r, rgb.g, rgb.b);
+  material.useLighting = false;
+  material.update();
+  return material;
+}
+
+async function createWebGl2Device(canvas: HTMLCanvasElement): Promise<GraphicsDevice> {
+  const created: unknown = await createGraphicsDevice(canvas, {
+    deviceTypes: [DEVICETYPE_WEBGL2],
+    xrCompatible: false,
+  });
+  if (!isGraphicsDevice(created) || created.deviceType !== DEVICETYPE_WEBGL2) {
+    if (isGraphicsDevice(created)) {
+      created.destroy();
+    }
+    throw new Error('Camera Slice requires a WebGL2 graphics device');
+  }
+  return created;
+}
+
+function isGraphicsDevice(value: unknown): value is GraphicsDevice {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const candidate = value as { deviceType?: unknown; destroy?: unknown };
+  return typeof candidate.deviceType === 'string' && typeof candidate.destroy === 'function';
+}
