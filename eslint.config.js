@@ -67,6 +67,17 @@ export default tseslint.config(
     'Vision and camera adapters must not know fruit state or render the game.',
   ),
   boundary(
+    ['packages/input-mouse/**/*.ts', 'packages/input-replay/**/*.ts'],
+    [
+      '@mediapipe/*',
+      'playcanvas',
+      '@camera-slice/game-core',
+      '@camera-slice/renderer-*',
+      '@camera-slice/vision-*',
+    ],
+    'Mouse and replay providers normalize to PointerState. They do not import game-core, MediaPipe, vision, or the renderer.',
+  ),
+  boundary(
     ['packages/renderer-playcanvas/**/*.ts'],
     ['@mediapipe/*', '@camera-slice/vision-*', '@camera-slice/input-camera'],
     'Renderer consumes game state and events. It does not own vision, camera capture, or collision.',

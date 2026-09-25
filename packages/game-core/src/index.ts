@@ -1,2 +1,14 @@
-/** Package identity for the game-core boundary. Implementation lands in later phases. */
+/** Package identity for the game-core boundary. */
 export const packageId = '@camera-slice/game-core' as const;
+
+export { DeterministicClock } from './clock';
+export { sweptSegmentCircle } from './collision';
+export type { SegmentCircleResult } from './collision';
+export { defaultGameConfig, defaultSimulationConfig } from './config';
+export type { FruitMotionConfig, SimulationConfig } from './config';
+export { integrateFruitMotion } from './kinematics';
+export { SeededRandomSource } from './random';
+export { slashRejectReasons } from './debug-counters';
+export type { GameDebugCounters, SlashRejectCounts, SlashRejectReason } from './debug-counters';
+export { createGameSimulation } from './simulation';
+export type { GameSimulation, SpawnFruitSpec } from './simulation';
