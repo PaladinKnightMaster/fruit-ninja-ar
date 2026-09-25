@@ -189,6 +189,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         counters: session.debugCounters(),
         score: session.score(),
         spawnApexes: session.spawnApexes(),
+        spawnApexAggregates: session.spawnApexAggregates(),
       });
       if (report) {
         downloadDebugSessionReport(report, browserDebugDownloadEnv());

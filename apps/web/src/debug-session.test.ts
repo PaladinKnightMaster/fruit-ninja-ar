@@ -66,6 +66,11 @@ function buildInput(overrides: Partial<DebugSessionBuildInput> = {}): DebugSessi
       { fruitId: 'fruit-1', apexY: 0.25 },
       { fruitId: 'fruit-2', apexY: 0.72 },
     ],
+    spawnApexAggregates: {
+      fruitsSpawned: 2,
+      apexesCrossedCenter: 1,
+      apexesAtOrBelowCenter: 1,
+    },
     ...overrides,
   };
 }
@@ -151,6 +156,11 @@ describe('debug session report', () => {
       { fruitId: 'fruit-1', apexY: 0.25 },
       { fruitId: 'fruit-2', apexY: 0.72 },
     ]);
+    expect(report.spawnApexAggregates).toEqual({
+      fruitsSpawned: 2,
+      apexesCrossedCenter: 1,
+      apexesAtOrBelowCenter: 1,
+    });
     expect(report.gameplayVerticalCenterY).toBe(gameplayVerticalCenterY);
     expect(report.timelineSamplesDropped).toBe(1);
     expect(report.timeline).toHaveLength(2);
@@ -197,7 +207,17 @@ describe('debug session report', () => {
     });
     recorder.noteRenderMs(10);
 
-    const report = recorder.build(buildInput({ nowMs: 100, spawnApexes: [] }));
+    const report = recorder.build(
+      buildInput({
+        nowMs: 100,
+        spawnApexes: [],
+        spawnApexAggregates: {
+          fruitsSpawned: 0,
+          apexesCrossedCenter: 0,
+          apexesAtOrBelowCenter: 0,
+        },
+      }),
+    );
     expect(report?.frameTime.count).toBe(3);
     expect(report?.frameTime.maxMs).toBe(10);
     expect(report?.frameTime.medianMs).toBe(2);
@@ -224,6 +244,29 @@ describe('debug session report', () => {
     expect(report?.spawnApexesOmitted).toBe(1);
     expect(report?.spawnApexes).toEqual([{ fruitId: 'late', apexY: 0.2 }]);
     expect(report?.fruitsNeverReachedCenter).toBe(1);
+    expect(report?.spawnApexAggregates.apexesAtOrBelowCenter).toBe(1);
+  });
+
+  it('keeps whole-round center counts after old apex rows drop', () => {
+    const recorder = createDebugSessionRecorder({ spawnApexLimit: 1 });
+    recorder.begin(0, 0);
+    const report = recorder.build(
+      buildInput({
+        spawnApexes: [{ fruitId: 'late', apexY: 0.2 }],
+        spawnApexAggregates: {
+          fruitsSpawned: 4098,
+          apexesCrossedCenter: 4096,
+          apexesAtOrBelowCenter: 2,
+        },
+      }),
+    );
+    expect(report?.spawnApexes).toEqual([{ fruitId: 'late', apexY: 0.2 }]);
+    expect(report?.fruitsNeverReachedCenter).toBe(0);
+    expect(report?.spawnApexAggregates).toEqual({
+      fruitsSpawned: 4098,
+      apexesCrossedCenter: 4096,
+      apexesAtOrBelowCenter: 2,
+    });
   });
 
   it('downloads one json file and does not upload it', () => {

@@ -1,5 +1,10 @@
 import type { PointerState, TrackingState } from '@camera-slice/contracts';
-import type { GameDebugCounters, SlashRejectCounts, SpawnApexRecord } from '@camera-slice/game-core';
+import type {
+  GameDebugCounters,
+  SlashRejectCounts,
+  SpawnApexAggregates,
+  SpawnApexRecord,
+} from '@camera-slice/game-core';
 
 /** Last timeline rows kept in the download. Older rows stay in the aggregates. */
 export const debugTimelineCapacity = 3000;
@@ -92,9 +97,14 @@ export interface DebugSessionReport {
   gameplayVerticalCenterY: number;
   spawnApexCount: number;
   spawnApexesOmitted: number;
-  /** Spawns whose apex stayed below the center (`apexY` greater than 0.5). */
+  /** Spawns in the retained list whose apex stayed below the center (`apexY` greater than 0.5). */
   fruitsNeverReachedCenter: number;
   spawnApexes: { fruitId: string; apexY: number }[];
+  /**
+   * Whole-round toss counts from `spawnApexAggregates()`.
+   * They stay after `spawnApexes()` drops older rows.
+   */
+  spawnApexAggregates: SpawnApexAggregates;
   timelineCapacity: number;
   timelineSamplesDropped: number;
   timeline: DebugTimelineSample[];
@@ -131,6 +141,8 @@ export interface DebugSessionBuildInput {
   counters: GameDebugCounters;
   score: number;
   spawnApexes: readonly SpawnApexRecord[];
+  /** Whole-round counts. They cover spawns whose rows have left `spawnApexes`. */
+  spawnApexAggregates: SpawnApexAggregates;
 }
 
 export interface DebugSessionRecorderOptions {
@@ -370,7 +382,8 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
         schema: 'camera-slice.debug-session.v1',
         legend: {
           coordinates: 'Gameplay space, origin top-left, +y down. Vertical center is y = 0.5.',
-          spawnApexY: 'Lowest y each spawn reached. A value greater than 0.5 never reached the center.',
+          spawnApexY:
+            'Retained apex rows, +y down. spawnApexAggregates.apexesAtOrBelowCenter counts every spawn whose apex stayed at or below y = 0.5, including rows the list has dropped.',
           inputAgeMs: 'processedTimestampMs minus sourceTimestampMs for one pointer sample.',
           frameMs: 'Milliseconds from the PlayCanvas update callback through frameend.',
         },
@@ -403,6 +416,7 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
         spawnApexesOmitted: apex.omitted,
         fruitsNeverReachedCenter: apex.neverReachedCenter,
         spawnApexes: apex.rows,
+        spawnApexAggregates: copyApexAggregates(input.spawnApexAggregates),
         timelineCapacity,
         timelineSamplesDropped: dropped,
         timeline,
@@ -560,6 +574,14 @@ function chronological(
     }
   }
   return rows;
+}
+
+function copyApexAggregates(aggregates: SpawnApexAggregates): SpawnApexAggregates {
+  return {
+    fruitsSpawned: finiteCount(aggregates.fruitsSpawned),
+    apexesCrossedCenter: finiteCount(aggregates.apexesCrossedCenter),
+    apexesAtOrBelowCenter: finiteCount(aggregates.apexesAtOrBelowCenter),
+  };
 }
 
 function copyApexes(
