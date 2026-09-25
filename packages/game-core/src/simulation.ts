@@ -17,6 +17,15 @@ import { integrateFruitMotion } from './kinematics';
 import { copyVec, isFiniteVec } from './vec';
 
 /**
+ * Recent spawn-apex rows kept by `spawnApexes`. Older rows drop.
+ * Round aggregates are not capped.
+ */
+export const spawnApexSampleCap = 4096;
+
+/** Gameplay vertical center. +y is down, so an apex below this value is above center. */
+const gameplayCenterY = 0.5;
+
+/**
  * Lowest gameplay y one spawn reached while it was simulated.
  * +y is down, so a smaller `apexY` is higher on screen. The value is the
  * running minimum until the fruit falls, then it stays at that peak.
@@ -24,6 +33,19 @@ import { copyVec, isFiniteVec } from './vec';
 export interface SpawnApexRecord {
   fruitId: string;
   apexY: number;
+}
+
+/**
+ * Whole-round toss counts. They stay after `spawnApexes` drops older rows.
+ * A fruit still at or below center moves to `apexesCrossedCenter` if its apex
+ * later rises above center, including after its row has been dropped.
+ */
+export interface SpawnApexAggregates {
+  fruitsSpawned: number;
+  /** Apex y went above center (`apexY` < 0.5). */
+  apexesCrossedCenter: number;
+  /** Apex has stayed at or below center (`apexY` >= 0.5). */
+  apexesAtOrBelowCenter: number;
 }
 
 /** Fields for one fruit. Omitted motion fields use the simulation config. */
@@ -49,16 +71,20 @@ export interface GameSimulation {
   /** Snapshot of local diagnostics. Mutating it does not change the simulation. */
   debugCounters(): GameDebugCounters;
   /**
-   * One row per accepted spawn, in spawn order. Mutating the copy does not
-   * change the simulation. Rows remain after the fruit leaves the world.
+   * The last `spawnApexSampleCap` accepted spawns, oldest retained first.
+   * Mutating the copy does not change the simulation.
    */
   spawnApexes(): readonly SpawnApexRecord[];
+  /** Round totals. Mutating the copy does not change the simulation. */
+  spawnApexAggregates(): SpawnApexAggregates;
 }
 
 interface LiveFruit {
   state: FruitState;
   phaseEnteredAtMs: number;
   apex: SpawnApexRecord;
+  /** False once this spawn's apex has gone above center. The move happens once. */
+  apexAtOrBelowCenter: boolean;
 }
 
 interface SimulationDeps {
@@ -93,6 +119,8 @@ class Simulation implements GameSimulation {
   #spawnCreditMs = 0;
   #counters: GameDebugCounters = createDebugCounters();
   #spawnApexes: SpawnApexRecord[] = [];
+  #apexesCrossedCenter = 0;
+  #apexesAtOrBelowCenter = 0;
 
   constructor(deps: SimulationDeps) {
     const startMs = deps.clock.nowMs();
@@ -165,6 +193,14 @@ class Simulation implements GameSimulation {
     return this.#spawnApexes.map((record) => ({ fruitId: record.fruitId, apexY: record.apexY }));
   }
 
+  spawnApexAggregates(): SpawnApexAggregates {
+    return {
+      fruitsSpawned: this.#counters.fruitsSpawned,
+      apexesCrossedCenter: this.#apexesCrossedCenter,
+      apexesAtOrBelowCenter: this.#apexesAtOrBelowCenter,
+    };
+  }
+
   #fixedStep(stepMs: number): void {
     this.#simulatedMs += stepMs;
     this.#promote(this.#simulatedMs);
@@ -172,14 +208,25 @@ class Simulation implements GameSimulation {
       const lifecycle = fruit.state.lifecycle;
       if (lifecycle === 'active' || lifecycle === 'sliced' || lifecycle === 'missed') {
         integrateFruitMotion(fruit.state, stepMs, this.#simulation.gravity);
-        const y = fruit.state.position.y;
-        if (y < fruit.apex.apexY) {
-          fruit.apex.apexY = y;
-        }
+        this.#noteApex(fruit);
       }
     }
     this.#reap();
     this.#autoSpawn(stepMs);
+  }
+
+  /** Lowest y so far. Crossing center moves the round count once, even if the row was dropped. */
+  #noteApex(fruit: LiveFruit): void {
+    const y = fruit.state.position.y;
+    if (!(y < fruit.apex.apexY)) {
+      return;
+    }
+    fruit.apex.apexY = y;
+    if (fruit.apexAtOrBelowCenter && y < gameplayCenterY) {
+      fruit.apexAtOrBelowCenter = false;
+      this.#apexesAtOrBelowCenter -= 1;
+      this.#apexesCrossedCenter += 1;
+    }
   }
 
   #promote(nowMs: number): void {
@@ -327,10 +374,19 @@ class Simulation implements GameSimulation {
     }
 
     const apex: SpawnApexRecord = { fruitId: id, apexY: state.position.y };
+    const apexAtOrBelowCenter = !(apex.apexY < gameplayCenterY);
+    if (apexAtOrBelowCenter) {
+      this.#apexesAtOrBelowCenter += 1;
+    } else {
+      this.#apexesCrossedCenter += 1;
+    }
     this.#nextId += 1;
     this.#counters.fruitsSpawned += 1;
     this.#spawnApexes.push(apex);
-    this.#fruits.push({ state, phaseEnteredAtMs: this.#simulatedMs, apex });
+    if (this.#spawnApexes.length > spawnApexSampleCap) {
+      this.#spawnApexes.shift();
+    }
+    this.#fruits.push({ state, phaseEnteredAtMs: this.#simulatedMs, apex, apexAtOrBelowCenter });
     this.#pending.push({ type: 'fruit-spawned', fruitId: id });
     return copyFruit(state);
   }

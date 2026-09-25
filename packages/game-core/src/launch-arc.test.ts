@@ -5,6 +5,7 @@ import {
   SeededRandomSource,
   createPlayableSession,
   defaultSimulationConfig,
+  spawnApexSampleCap,
 } from './index';
 import type { PlayableSession, SpawnApexRecord } from './index';
 
@@ -203,5 +204,76 @@ describe('live launch arc', () => {
     );
     expect(session.debugCounters().fruitsSpawned).toBe(1);
     expect(session.spawnApexes()).toEqual([{ fruitId: 'apple', apexY: 0.5 }]);
+    expect(session.spawnApexAggregates()).toEqual({
+      fruitsSpawned: 1,
+      apexesCrossedCenter: 0,
+      apexesAtOrBelowCenter: 1,
+    });
+  });
+
+  it('keeps the last apex samples and the round counts after older rows drop', () => {
+    expect(spawnApexSampleCap).toBe(4096);
+    const { clock, session } = sessionForToss();
+    const stepMs = defaultSimulationConfig.fixedStepMs;
+
+    session.spawnFruit({
+      id: 'short',
+      position: { x: 0.5, y: 0.8 },
+      velocity: { x: 0, y: 0 },
+    });
+    session.spawnFruit({
+      id: 'riser',
+      position: { x: 0.4, y: 0.9 },
+      velocity: { x: 0, y: -defaultSimulationConfig.fruit.launchSpeedMax },
+    });
+    expect(session.spawnApexAggregates()).toEqual({
+      fruitsSpawned: 2,
+      apexesCrossedCenter: 0,
+      apexesAtOrBelowCenter: 2,
+    });
+
+    for (let index = 0; index < spawnApexSampleCap; index += 1) {
+      session.spawnFruit({
+        id: `later-${index}`,
+        position: { x: 0.5, y: 0.2 },
+        velocity: { x: 0, y: 0 },
+      });
+    }
+
+    const retained = session.spawnApexes();
+    expect(retained).toHaveLength(spawnApexSampleCap);
+    expect(retained[0]?.fruitId).toBe('later-0');
+    expect(retained.at(-1)?.fruitId).toBe(`later-${spawnApexSampleCap - 1}`);
+    expect(retained.some((row) => row.fruitId === 'short' || row.fruitId === 'riser')).toBe(false);
+    expect(session.spawnApexAggregates()).toEqual({
+      fruitsSpawned: spawnApexSampleCap + 2,
+      apexesCrossedCenter: spawnApexSampleCap,
+      apexesAtOrBelowCenter: 2,
+    });
+    expect(session.debugCounters().fruitsSpawned).toBe(spawnApexSampleCap + 2);
+
+    let roseAboveCenter = false;
+    for (let step = 0; step < 80 && !roseAboveCenter; step += 1) {
+      clock.advance(stepMs);
+      session.update(null);
+      const riser = session.fruits().find((fruit) => fruit.id === 'riser');
+      roseAboveCenter = riser !== undefined && riser.position.y < 0.5;
+    }
+
+    expect(roseAboveCenter).toBe(true);
+    expect(session.spawnApexes().some((row) => row.fruitId === 'riser' || row.fruitId === 'short')).toBe(
+      false,
+    );
+    expect(session.spawnApexAggregates()).toEqual({
+      fruitsSpawned: spawnApexSampleCap + 2,
+      apexesCrossedCenter: spawnApexSampleCap + 1,
+      apexesAtOrBelowCenter: 1,
+    });
+
+    const copy = session.spawnApexAggregates();
+    copy.apexesAtOrBelowCenter = 0;
+    copy.fruitsSpawned = 0;
+    expect(session.spawnApexAggregates().apexesAtOrBelowCenter).toBe(1);
+    expect(session.spawnApexAggregates().fruitsSpawned).toBe(spawnApexSampleCap + 2);
   });
 });

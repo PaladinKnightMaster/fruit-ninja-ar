@@ -43,7 +43,9 @@ Each non-null pointer sample that reaches collision counts as one considered seg
 
 `duplicateHitAttemptsPrevented` increments when a segment that passed those checks would hit a fruit that is already `sliced`. That fruit does not emit another slice event.
 
-`fruitsSpawned` increments once for each accepted manual or automatic spawn. A rejected spawn, including a duplicate id, does not increment it. `PlayableSession.spawnApexes()` returns one `{ fruitId, apexY }` per accepted spawn, in spawn order, including fruit that have already left the world. `apexY` is the lowest gameplay y reached while that fruit was simulated. Gameplay +y is down, so a smaller value is higher on screen. The row is a copy; changing it does not change the session.
+`fruitsSpawned` increments once for each accepted manual or automatic spawn. A rejected spawn, including a duplicate id, does not increment it. `PlayableSession.spawnApexes()` returns the last `spawnApexSampleCap` (4096) `{ fruitId, apexY }` rows, oldest retained first. Older rows drop. `apexY` is the lowest gameplay y reached while that fruit was simulated. Gameplay +y is down, so a smaller value is higher on screen. The row is a copy; changing it does not change the session.
+
+`PlayableSession.spawnApexAggregates()` is the whole round, including spawns whose rows were dropped. `fruitsSpawned` matches the debug counter. `apexesCrossedCenter` counts apex y above center (apex y < 0.5). `apexesAtOrBelowCenter` counts apexes that have stayed at or below center. A toss that later rises above center moves from the second count to the first, including after its row has been dropped. The two apex counts add up to `fruitsSpawned`.
 
 ## Hot-path measurement
 
