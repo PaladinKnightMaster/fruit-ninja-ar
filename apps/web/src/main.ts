@@ -170,6 +170,9 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     }
 
     function publishRecording(): void {
+      if (!import.meta.env.DEV) {
+        return;
+      }
       if (!recorder?.recording() || !session) {
         return;
       }

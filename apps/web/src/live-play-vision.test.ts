@@ -12,7 +12,7 @@ describe('live play vision', () => {
 
   it('keeps the render callback free of an inference await', () => {
     const start = mainSource.indexOf('activeScene.start(');
-    const end = mainSource.indexOf('cameraControls.button.addEventListener');
+    const end = mainSource.indexOf('nodes.startCamera.addEventListener');
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     const callback = mainSource.slice(start, end);
