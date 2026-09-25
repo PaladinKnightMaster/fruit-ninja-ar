@@ -1,4 +1,4 @@
-/** PlayCanvas presentation. Fruit, the pointer, and slice splits. Score stays in the web shell. */
+/** PlayCanvas presentation. Authored fruit, the pointer, the slash trail, and slice splits. Score stays in the web shell. */
 export const packageId = '@camera-slice/renderer-playcanvas' as const;
 
 export { createFreshPointerGate } from './fresh-pointer-sample';

@@ -28,6 +28,18 @@ export const cameraDistance = 5;
 /** World Z of the target plane. */
 export const targetPlaneZ = 0;
 
+/** World Z of a sliced half, just in front of the whole fruit. */
+export const slicePlaneZ = 0.04;
+
+/** World Z of a spark, in front of the halves. */
+export const sparkPlaneZ = 0.16;
+
+/** World Z of the hit flash. */
+export const flashPlaneZ = 0.2;
+
+/** World Z of the slash trail, just behind the pointer. */
+export const trailPlaneZ = 0.22;
+
 /** World Z of the pointer, in front of the target plane. */
 export const pointerPlaneZ = 0.25;
 
@@ -70,6 +82,59 @@ export const hitSlotNames: readonly (readonly [string, string])[] = Array.from(
 export const pointerSlotName = 'pointer';
 
 /**
+ * Slash ribbon samples. About 200ms of a fast swipe at 60fps.
+ * The list is created with the scene and is not grown.
+ */
+export const trailPoolSize = 12;
+
+/** One flash per split slot. A miss does not take a flash. */
+export const flashPoolSize = hitFeedbackPoolSize;
+
+/** Sparks sharing the split slots. Two per slot, still a fixed list. */
+export const sparksPerHit = 2;
+
+export const sparkPoolSize = hitFeedbackPoolSize * sparksPerHit;
+
+/**
+ * How long the hit flash stays after the split appears, in milliseconds.
+ * Shorter than `hitFeedbackDurationMs`. Presentation only.
+ */
+export const flashDurationMs = 140;
+
+/** How long sparks drift after the split appears, in milliseconds. */
+export const sparkDurationMs = 260;
+
+/**
+ * Spark drift in gameplay units per millisecond.
+ * Not a simulation velocity and not read by collision.
+ */
+export const sparkSpeedPerMs = 0.0004;
+
+/** Gameplay-space radius of one trail bead. Not a collider. */
+export const trailMarkerRadius = 0.01;
+
+/** Flash radius as a multiple of the split's drawn radius. */
+export const flashRadiusScale = 1.35;
+
+/** Gameplay-space radius of one spark. Not a collider. */
+export const sparkMarkerRadius = 0.012;
+
+export const trailSlotNames: readonly string[] = Array.from(
+  { length: trailPoolSize },
+  (_, index) => `trail-${index}`,
+);
+
+export const flashSlotNames: readonly string[] = Array.from(
+  { length: flashPoolSize },
+  (_, index) => `flash-${index}`,
+);
+
+export const sparkSlotNames: readonly string[] = Array.from(
+  { length: sparkPoolSize },
+  (_, index) => `spark-${index}`,
+);
+
+/**
  * Every entity the scene creates. Spawning, missing, or slicing does not
  * append to this list.
  */
@@ -77,9 +142,27 @@ export const pooledVisualSlots: readonly string[] = Object.freeze([
   ...fruitSlotNames,
   ...hitSlotNames.flat(),
   pointerSlotName,
+  ...trailSlotNames,
+  ...flashSlotNames,
+  ...sparkSlotNames,
 ]);
 
 export const backgroundColor = { r: 0.08, g: 0.09, b: 0.11 } as const;
-export const targetColor = { r: 0.86, g: 0.29, b: 0.18 } as const;
-export const sliceColor = { r: 0.96, g: 0.78, b: 0.42 } as const;
 export const pointerColor = { r: 0.93, g: 0.95, b: 0.98 } as const;
+export const trailColor = { r: 0.86, g: 0.93, b: 1 } as const;
+export const flashColor = { r: 1, g: 0.94, b: 0.62 } as const;
+export const sparkColor = { r: 1, g: 0.78, b: 0.28 } as const;
+
+/** Skin colors for the authored whole fruit and the outside of each half. */
+export const fruitSkinColors = [
+  { r: 0.8, g: 0.14, b: 0.16 },
+  { r: 0.95, g: 0.5, b: 0.08 },
+  { r: 0.18, g: 0.66, b: 0.26 },
+] as const;
+
+/** Interior colors for the authored cut. Not produced by mesh cutting. */
+export const fruitFleshColors = [
+  { r: 0.98, g: 0.9, b: 0.74 },
+  { r: 0.99, g: 0.82, b: 0.42 },
+  { r: 0.96, g: 0.38, b: 0.42 },
+] as const;
