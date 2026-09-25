@@ -67,7 +67,8 @@ describe('vision worker host', () => {
     expect(detections).toBe(1);
     expect(posted).toContainEqual({ type: 'ready' });
     expect(posted).toContainEqual({ type: 'skipped' });
-    expect(posted).toContainEqual({
+    const observation = posted.find((message) => message.type === 'observation');
+    expect(observation).toMatchObject({
       type: 'observation',
       observation: {
         sourceTimestampMs: 50,
@@ -76,6 +77,7 @@ describe('vision worker host', () => {
         indexTip: { x: 0.25, y: 0.5 },
       },
     });
+    expect(observation?.type === 'observation' && Number.isFinite(observation.inferenceMs)).toBe(true);
     expect(closed).toBe(2);
   });
 });

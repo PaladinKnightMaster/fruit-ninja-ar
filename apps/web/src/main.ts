@@ -9,7 +9,7 @@ import type { CameraPointerProvider } from '@camera-slice/input-camera';
 import { createMousePointerProvider, mouseTargetFromElement } from '@camera-slice/input-mouse';
 import { createFreshPointerGate, createMinimalMouseScene } from '@camera-slice/renderer-playcanvas';
 import type { MinimalMouseScene } from '@camera-slice/renderer-playcanvas';
-import { VisionAdapterError, createIndexTipVision, visionErrorMessage } from '@camera-slice/vision-mediapipe';
+import { VisionAdapterError, createIndexTipWorkerClient, visionErrorMessage } from '@camera-slice/vision-mediapipe';
 import type { IndexTipVision } from '@camera-slice/vision-mediapipe';
 import { mountCameraPreview } from './camera-preview';
 import type { CameraPreviewControl } from './camera-preview';
@@ -77,6 +77,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement): Promise<void> {
       : null;
 
     activeScene.start(() => {
+      // Draw from the latest pointer. This callback does not wait on the vision worker.
       const latest = selectPointer(selection.useCamera, camera?.getLatest() ?? null, provider.getLatest());
       const advanced = advancePlayableFrame(session, samples.push(latest), browserClock.nowMs());
       scoreboard.show(advanced.score);
@@ -188,7 +189,7 @@ async function enableCamera(
   onReady: (camera: CameraPointerProvider, vision: IndexTipVision) => void,
 ): Promise<void> {
   beginCameraStart(controls.button, controls.status);
-  const vision = createIndexTipVision({
+  const vision = createIndexTipWorkerClient({
     minConfidence: defaultGameConfig.tracking.minConfidence,
   });
   let streamEnded = false;

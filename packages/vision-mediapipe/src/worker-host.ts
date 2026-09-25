@@ -73,10 +73,14 @@ export function attachIndexTipWorker(host: IndexTipWorkerHost, factory: WorkerDe
     }
     busy = true;
     try {
+      const started = globalThis.performance?.now();
       const detected = detector.detect(message.bitmap, message.sourceTimestampMs);
+      const ended = globalThis.performance?.now();
+      const elapsed = typeof started === 'number' && typeof ended === 'number' ? ended - started : Number.NaN;
       host.postMessage({
         type: 'observation',
         observation: stamped(detected, message.sourceTimestampMs),
+        ...(Number.isFinite(elapsed) ? { inferenceMs: elapsed } : {}),
       });
     } catch (error) {
       host.postMessage({

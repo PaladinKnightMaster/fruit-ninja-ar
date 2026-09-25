@@ -5,8 +5,8 @@ import type { VisionWorkerResponse } from './worker-messages';
 
 /**
  * Dedicated vision worker entry (ADR-006).
- * The shell spike calls `createIndexTipVision` on the main thread. This file
- * is the worker boundary: it loads the landmarker here and posts observations.
+ * Live play posts one frame at a time. The landmarker runs here, so the shell
+ * render callback can draw while `detectForVideo` is still running.
  */
 const scope = globalThis as unknown as IndexTipWorkerHost;
 

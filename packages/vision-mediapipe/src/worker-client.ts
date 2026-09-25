@@ -6,9 +6,10 @@ import { parseVisionWorkerResponse } from './worker-messages';
 
 /**
  * Worker-backed vision client (ADR-006).
- * The Phase 1 shell uses the main-thread landmarker. This client is the same
- * `IndexTipVision` surface when a worker is selected. One bitmap is transferred
- * at a time. A second `analyze` returns null and does not keep another bitmap.
+ * Live play uses this client. One bitmap is transferred at a time. A second
+ * `analyze` returns null and does not keep another bitmap.
+ * `lastInferenceMs` is the worker's `detectForVideo` duration when the worker
+ * reports it. It is not the main-thread round trip.
  */
 export function createIndexTipWorkerClient(options: IndexTipVisionOptions = {}): IndexTipVision {
   let worker: Worker | null = null;
@@ -18,16 +19,20 @@ export function createIndexTipWorkerClient(options: IndexTipVisionOptions = {}):
   let lastInferenceMs: number | null = null;
   let inferenceStartedMs: number | null = null;
 
-  function clearFrame(result: VisionObservation | null): void {
+  function clearFrame(result: VisionObservation | null, inferenceMs?: number): void {
     const finish = finishFrame;
     finishFrame = null;
     busy = false;
-    if (result && inferenceStartedMs !== null) {
-      const ended = globalThis.performance?.now();
-      if (typeof ended === 'number') {
-        const elapsed = ended - inferenceStartedMs;
-        if (Number.isFinite(elapsed)) {
-          lastInferenceMs = elapsed;
+    if (result) {
+      if (inferenceMs !== undefined && Number.isFinite(inferenceMs)) {
+        lastInferenceMs = inferenceMs;
+      } else if (inferenceStartedMs !== null) {
+        const ended = globalThis.performance?.now();
+        if (typeof ended === 'number') {
+          const elapsed = ended - inferenceStartedMs;
+          if (Number.isFinite(elapsed)) {
+            lastInferenceMs = elapsed;
+          }
         }
       }
     }
@@ -57,7 +62,7 @@ export function createIndexTipWorkerClient(options: IndexTipVisionOptions = {}):
             return;
           }
           if (parsed.type === 'observation') {
-            clearFrame(parsed.observation);
+            clearFrame(parsed.observation, parsed.inferenceMs);
             return;
           }
           if (parsed.type === 'skipped' || parsed.type === 'error') {
@@ -104,7 +109,19 @@ export function createIndexTipWorkerClient(options: IndexTipVisionOptions = {}):
               }
               finishFrame = resolve;
               inferenceStartedMs = globalThis.performance?.now() ?? null;
-              active.postMessage({ type: 'frame', sourceTimestampMs, bitmap }, [bitmap]);
+              try {
+                active.postMessage({ type: 'frame', sourceTimestampMs, bitmap }, [bitmap]);
+              } catch (error) {
+                finishFrame = null;
+                busy = false;
+                inferenceStartedMs = null;
+                try {
+                  bitmap.close();
+                } catch {
+                  // The bitmap was already detached. Nothing remains to release.
+                }
+                throw error;
+              }
             }),
         )
         .catch((error: unknown) => {
