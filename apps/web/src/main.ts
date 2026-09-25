@@ -8,6 +8,8 @@ import {
 import { createMousePointerProvider, mouseTargetFromElement } from '@camera-slice/input-mouse';
 import { createFreshPointerGate, createMinimalMouseScene } from '@camera-slice/renderer-playcanvas';
 import type { MinimalMouseScene } from '@camera-slice/renderer-playcanvas';
+import { mountDevelopmentDebug } from './debug-panel';
+import type { DebugPanel } from './debug-panel';
 import { createMovingTargetSpawner } from './moving-target';
 
 /** Repeatable session seed. Manual spawn does not draw from it. */
@@ -52,6 +54,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement): Promise<void> {
     scene = await createMinimalMouseScene(gameCanvas);
     await provider.start();
     const activeScene = scene;
+    const debug: DebugPanel | null = import.meta.env.DEV ? mountDevelopmentDebug(document.body) : null;
 
     activeScene.start(() => {
       if (simulation.fruits().length === 0) {
@@ -59,8 +62,16 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement): Promise<void> {
       }
       const latest = provider.getLatest();
       const events = simulation.update(samples.push(latest));
+      const fruits = simulation.fruits();
+      if (debug?.visible()) {
+        debug.paint({
+          counters: simulation.debugCounters(),
+          pointer: latest,
+          fruits,
+        });
+      }
       return {
-        fruits: simulation.fruits(),
+        fruits,
         pointer: latest,
         events,
       };

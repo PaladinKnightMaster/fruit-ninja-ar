@@ -14,6 +14,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:replay": "vitest run tests/replay --passWithNoTests",
+    "measure:hot-path": "vitest run --config vitest.hot-path.config.ts",
     "test:e2e": "playwright test",
     "boundaries": "eslint packages apps --max-warnings 0"
   },

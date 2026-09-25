@@ -8,5 +8,7 @@ export { defaultGameConfig, defaultSimulationConfig } from './config';
 export type { FruitMotionConfig, SimulationConfig } from './config';
 export { integrateFruitMotion } from './kinematics';
 export { SeededRandomSource } from './random';
+export { slashRejectReasons } from './debug-counters';
+export type { GameDebugCounters, SlashRejectCounts, SlashRejectReason } from './debug-counters';
 export { createGameSimulation } from './simulation';
 export type { GameSimulation, SpawnFruitSpec } from './simulation';

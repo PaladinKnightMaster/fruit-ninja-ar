@@ -31,6 +31,12 @@ export const targetPlaneZ = 0;
 /** World Z of the pointer, in front of the target plane. */
 export const pointerPlaneZ = 0.25;
 
+/**
+ * Fixed presentation slots. The scene creates one entity for each name and
+ * does not grow the set when fruit spawn or slice.
+ */
+export const pooledVisualSlots = ['target', 'slice-half-a', 'slice-half-b', 'pointer'] as const;
+
 export const backgroundColor = { r: 0.08, g: 0.09, b: 0.11 } as const;
 export const targetColor = { r: 0.86, g: 0.29, b: 0.18 } as const;
 export const sliceColor = { r: 0.96, g: 0.78, b: 0.42 } as const;

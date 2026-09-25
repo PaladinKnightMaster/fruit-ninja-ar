@@ -20,6 +20,7 @@ import {
   pointerColor,
   pointerMarkerRadius,
   pointerPlaneZ,
+  pooledVisualSlots,
   primitiveSphereRadius,
   sliceColor,
   sliceHalfOffset,
@@ -81,10 +82,11 @@ export async function createMinimalMouseScene(canvas: HTMLCanvasElement): Promis
     const targetMaterial = createFlatMaterial(targetColor);
     const sliceMaterial = createFlatMaterial(sliceColor);
     const pointerMaterial = createFlatMaterial(pointerColor);
-    const whole = createSphere('target', targetMaterial, app);
-    const halfA = createSphere('slice-half-a', sliceMaterial, app);
-    const halfB = createSphere('slice-half-b', sliceMaterial, app);
-    const pointer = createSphere('pointer', pointerMaterial, app);
+    const [targetSlot, sliceHalfASlot, sliceHalfBSlot, pointerSlot] = pooledVisualSlots;
+    const whole = createSphere(targetSlot, targetMaterial, app);
+    const halfA = createSphere(sliceHalfASlot, sliceMaterial, app);
+    const halfB = createSphere(sliceHalfBSlot, sliceMaterial, app);
+    const pointer = createSphere(pointerSlot, pointerMaterial, app);
 
     let targetVisual: TargetVisual = hiddenTargetVisual;
     let started = false;

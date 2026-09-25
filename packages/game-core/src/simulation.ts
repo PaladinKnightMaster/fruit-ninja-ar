@@ -1,5 +1,4 @@
 import type {
-  FruitSlicedEvent,
   FruitState,
   GameClock,
   GameConfig,
@@ -10,7 +9,10 @@ import type {
   SlashConfig,
 } from '@camera-slice/contracts';
 import { sweptSegmentCircle } from './collision';
+import type { SegmentCircleResult } from './collision';
 import type { SimulationConfig } from './config';
+import { copyDebugCounters, createDebugCounters } from './debug-counters';
+import type { GameDebugCounters, SlashRejectReason } from './debug-counters';
 import { integrateFruitMotion } from './kinematics';
 import { copyVec, isFiniteVec } from './vec';
 
@@ -34,6 +36,8 @@ export interface GameSimulation {
   spawnFruit(spec: SpawnFruitSpec): FruitState;
   fruits(): readonly FruitState[];
   score(): number;
+  /** Snapshot of local diagnostics. Mutating it does not change the simulation. */
+  debugCounters(): GameDebugCounters;
 }
 
 interface LiveFruit {
@@ -71,6 +75,7 @@ class Simulation implements GameSimulation {
   #simulatedMs: number;
   #accumulatorMs = 0;
   #spawnCreditMs = 0;
+  #counters: GameDebugCounters = createDebugCounters();
 
   constructor(deps: SimulationDeps) {
     const startMs = deps.clock.nowMs();
@@ -135,6 +140,10 @@ class Simulation implements GameSimulation {
     return this.#score;
   }
 
+  debugCounters(): GameDebugCounters {
+    return copyDebugCounters(this.#counters);
+  }
+
   #fixedStep(stepMs: number): void {
     this.#simulatedMs += stepMs;
     this.#promote(this.#simulatedMs);
@@ -186,23 +195,45 @@ class Simulation implements GameSimulation {
   }
 
   #collide(pointer: PointerState): GameEvent[] {
-    if (!canSlash(pointer, this.#slash, this.#simulation.maxSegmentLength)) {
+    this.#counters.slashSegmentsConsidered += 1;
+    // A gap is a discontinuity even when non-finite data is the rejection we record.
+    if (pointer.continuous === false) {
+      this.#counters.discontinuities += 1;
+    }
+    const reason = rejectReason(pointer, this.#slash, this.#simulation.maxSegmentLength);
+    if (reason) {
+      this.#counters.slashSegmentsRejected[reason] += 1;
       return [];
     }
 
     const events: GameEvent[] = [];
     for (const fruit of this.#fruits) {
-      if (fruit.state.lifecycle !== 'active') {
+      const lifecycle = fruit.state.lifecycle;
+      if (lifecycle !== 'active' && lifecycle !== 'sliced') {
         continue;
       }
-      const hit = hitFruit(pointer, fruit.state, this.#slash, this.#simulation.tangentTolerance);
-      if (!hit) {
+      const swept = sweepFruit(pointer, fruit.state, this.#slash, this.#simulation.tangentTolerance);
+      if (!swept) {
+        continue;
+      }
+      if (lifecycle === 'sliced') {
+        this.#counters.duplicateHitAttemptsPrevented += 1;
         continue;
       }
       fruit.state.lifecycle = 'sliced';
       fruit.phaseEnteredAtMs = this.#simulatedMs;
       this.#score += this.#simulation.pointsPerSlice;
-      events.push({ type: 'fruit-sliced', payload: hit });
+      this.#counters.fruitsSliced += 1;
+      events.push({
+        type: 'fruit-sliced',
+        payload: {
+          fruitId: fruit.state.id,
+          timestampMs: pointer.sourceTimestampMs,
+          hitPoint: swept.closestPoint,
+          slashDirection: slashDirection(pointer),
+          slashSpeed: pointer.speed,
+        },
+      });
     }
     return events;
   }
@@ -219,6 +250,7 @@ class Simulation implements GameSimulation {
       if (fruit.state.position.y > this.#simulation.missBelowY) {
         fruit.state.lifecycle = 'missed';
         fruit.phaseEnteredAtMs = this.#simulatedMs;
+        this.#counters.fruitsMissed += 1;
         events.push({ type: 'fruit-missed', fruitId: fruit.state.id });
       }
     }
@@ -276,38 +308,53 @@ class Simulation implements GameSimulation {
   }
 }
 
-function canSlash(pointer: PointerState, slash: SlashConfig, maxSegmentLength: number): boolean {
-  // Discontinuous samples, lost tracking, and non-finite pointer data never
-  // reach the swept test. Speed still has to clear the configured minimum.
-  if (!pointer.slashActive || !pointer.continuous || pointer.trackingState !== 'tracked') {
-    return false;
-  }
-  if (!Number.isFinite(pointer.speed) || pointer.speed < slash.minSpeed) {
-    return false;
-  }
-  if (!Number.isFinite(pointer.sourceTimestampMs) || !Number.isFinite(pointer.processedTimestampMs)) {
-    return false;
-  }
+/**
+ * One reason per segment. Non-finite samples are first so they never look like
+ * a slow or oversized slash, and they still do not reach the swept test.
+ */
+function rejectReason(
+  pointer: PointerState,
+  slash: SlashConfig,
+  maxSegmentLength: number,
+): SlashRejectReason | null {
   if (
+    !Number.isFinite(pointer.speed) ||
+    !Number.isFinite(pointer.sourceTimestampMs) ||
+    !Number.isFinite(pointer.processedTimestampMs) ||
     !isFiniteVec(pointer.position) ||
     !isFiniteVec(pointer.previousPosition) ||
     !isFiniteVec(pointer.velocity)
   ) {
-    return false;
+    return 'non-finite';
+  }
+  if (!pointer.continuous) {
+    return 'discontinuous';
+  }
+  if (pointer.trackingState !== 'tracked') {
+    return 'tracking-not-tracked';
+  }
+  if (!pointer.slashActive) {
+    return 'slash-inactive';
+  }
+  if (pointer.speed < slash.minSpeed) {
+    return 'below-min-speed';
   }
   const length = Math.hypot(
     pointer.position.x - pointer.previousPosition.x,
     pointer.position.y - pointer.previousPosition.y,
   );
-  return Number.isFinite(length) && length <= maxSegmentLength;
+  if (!Number.isFinite(length) || length > maxSegmentLength) {
+    return 'segment-too-long';
+  }
+  return null;
 }
 
-function hitFruit(
+function sweepFruit(
   pointer: PointerState,
   fruit: FruitState,
   slash: SlashConfig,
   tangentTolerance: number,
-): FruitSlicedEvent | null {
+): SegmentCircleResult | null {
   if (!isFiniteVec(fruit.position) || !Number.isFinite(fruit.colliderRadius) || fruit.colliderRadius < 0) {
     return null;
   }
@@ -321,13 +368,7 @@ function hitFruit(
   if (!swept.intersects) {
     return null;
   }
-  return {
-    fruitId: fruit.id,
-    timestampMs: pointer.sourceTimestampMs,
-    hitPoint: swept.closestPoint,
-    slashDirection: slashDirection(pointer),
-    slashSpeed: pointer.speed,
-  };
+  return swept;
 }
 
 function slashDirection(pointer: PointerState): NormalizedGameplayVec2 {
