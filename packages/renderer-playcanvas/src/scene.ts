@@ -62,9 +62,8 @@ export interface SceneFrame {
 
 /**
  * Timing for one presented frame. The game shell does not ask for this.
- * Slot flags report what was enabled after presentation. They are not a hit test.
- * The fruit and split flags describe pool slot 0, which is the whole picture
- * when one fruit is on screen.
+ * The counts are how many pooled entities were enabled after presentation.
+ * They are not a hit test, and they do not describe only pool slot 0.
  */
 export interface SceneUpdateRecord {
   /** Milliseconds inside the PlayCanvas `update` callback, before the draw. */
@@ -74,9 +73,10 @@ export interface SceneUpdateRecord {
    * after PlayCanvas has submitted the WebGL2 draw.
    */
   frameMs: number;
-  targetEnabled: boolean;
-  sliceHalfAEnabled: boolean;
-  sliceHalfBEnabled: boolean;
+  /** Enabled fruit-pool entities. A miss or a slice leaves this at zero for that fruit. */
+  fruitShown: number;
+  /** Hit slots with both halves enabled. A slot exists only after a prepared `fruit-sliced` event. */
+  splitPairsShown: number;
   pointerEnabled: boolean;
 }
 
@@ -245,14 +245,11 @@ export async function createMinimalMouseScene(
             const sample = pending;
             pending = null;
             const frameMs = performance.now() - sample.startedAt;
-            const firstFruit = fruitEntities[0];
-            const firstHit = hitSlots[0];
             recordUpdate({
               updateMs: sample.updateMs,
               frameMs,
-              targetEnabled: firstFruit?.enabled ?? false,
-              sliceHalfAEnabled: firstHit?.halfA.enabled ?? false,
-              sliceHalfBEnabled: firstHit?.halfB.enabled ?? false,
+              fruitShown: countEnabled(fruitEntities),
+              splitPairsShown: countSplitPairs(hitSlots),
               pointerEnabled: pointer.enabled,
             });
           });
@@ -382,6 +379,28 @@ function showSphere(entity: Entity, world: WorldPoint, scale: { x: number; y: nu
 
 function hide(entity: Entity): void {
   entity.enabled = false;
+}
+
+/** Enabled entities in a fixed pool. This count is not a collision result. */
+function countEnabled(entities: readonly Entity[]): number {
+  let count = 0;
+  for (const entity of entities) {
+    if (entity.enabled) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/** Slots whose two halves are both showing. This count is not a collision result. */
+function countSplitPairs(slots: readonly HitSlot[]): number {
+  let count = 0;
+  for (const slot of slots) {
+    if (slot.halfA.enabled && slot.halfB.enabled) {
+      count += 1;
+    }
+  }
+  return count;
 }
 
 function createSphere(name: string, material: StandardMaterial, app: AppBase): Entity {

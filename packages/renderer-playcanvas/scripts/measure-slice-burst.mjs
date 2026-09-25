@@ -1,6 +1,7 @@
 /**
- * Browser frame time for one pooled target's slice presentation.
- * Prints measurements. Does not assert a wall-clock budget.
+ * Browser frame time for the current scene's slice burst.
+ * Several pooled fruit, then a split pair for each. Prints measurements.
+ * Does not assert a wall-clock budget.
  *
  *   pnpm measure:visual
  */
@@ -311,12 +312,23 @@ async function main() {
       if (pageErrors.length > 0) {
         throw new Error(pageErrors.join('; '));
       }
-      if (wholeColors.red < 300) {
-        throw new Error(`pooled target was not visible (red=${wholeColors.red}, center=${wholeColors.center.join(',')})`);
+      if (result.burstFruit < 2 || result.burstSplits !== result.burstFruit) {
+        throw new Error(`expected several fruit and matching splits, got fruit=${result.burstFruit} splits=${result.burstSplits}`);
       }
-      if (slicedColors.gold < 300) {
+      if (result.wholeFruitFrames !== result.measuredFrames / 2 || result.splitPairFrames !== result.measuredFrames / 2) {
         throw new Error(
-          `slice halves were not visible (gold=${slicedColors.gold}, center=${slicedColors.center.join(',')})`,
+          `presentation counts whole=${result.wholeFruitFrames} splits=${result.splitPairFrames} frames=${result.measuredFrames}`,
+        );
+      }
+      // One radius-0.08 fruit is about 18k red pixels at 1280×720. Several
+      // non-overlapping fruit clear 70k. One split pair is about twice that
+      // fruit in gold. These checks confirm the draw, not a time budget.
+      if (wholeColors.red < 70_000) {
+        throw new Error(`several fruit were not visible (red=${wholeColors.red}, center=${wholeColors.center.join(',')})`);
+      }
+      if (slicedColors.gold < 140_000) {
+        throw new Error(
+          `several split pairs were not visible (gold=${slicedColors.gold}, center=${slicedColors.center.join(',')})`,
         );
       }
       if (debugHidden || debugInk < 20) {
@@ -353,15 +365,17 @@ async function main() {
         graphicsRenderer: result.graphics.renderer,
         graphicsVendor: result.graphics.vendor,
         scenario:
-          'One pooled target. Repeated slice presentation: whole target, then the two slice halves, debug canvas on. The camera preview element is hidden for the first half of the measured frames and shown (160×120 debug flag) for the second half. The live feed stays hidden until that flag. The video is a DOM element, not a game texture. Not eight meshes.',
+          'Current scene pool. Eight active fruit, then eight prepared fruit-sliced events and their split pairs. The page alternates those two presentations. Debug canvas on. The camera preview element is hidden for the first half of the measured frames and shown (160×120 debug flag) for the second half. The live feed stays hidden until that flag. The video is a DOM element, not a game texture. The renderer does not decide the slices.',
         debugStartedOff: result.debugStartedOff,
         previewDefaultHidden: result.previewDefaultHidden,
         previewHiddenFrames: result.previewHiddenFrames,
         previewShownFrames: result.previewShownFrames,
         previewIsGameCanvas: result.previewIsGameCanvas,
         measuredFrames: result.measuredFrames,
-        wholeTargetFrames: result.wholeTargetFrames,
-        slicedHalfFrames: result.slicedHalfFrames,
+        burstFruit: result.burstFruit,
+        burstSplits: result.burstSplits,
+        wholeFruitFrames: result.wholeFruitFrames,
+        splitPairFrames: result.splitPairFrames,
         pointerFrames: result.pointerFrames,
         debugCanvasInk: result.debugCanvasInk,
         screenshot: {
