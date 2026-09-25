@@ -43,6 +43,32 @@ export interface SceneFrame {
   events: readonly GameEvent[];
 }
 
+/**
+ * Timing for one presented frame. The game shell does not ask for this.
+ * Slot flags report what was enabled after presentation. They are not a hit test.
+ */
+export interface SceneUpdateRecord {
+  /** Milliseconds inside the PlayCanvas `update` callback, before the draw. */
+  updateMs: number;
+  /**
+   * Milliseconds from the start of that callback through `frameend`,
+   * after PlayCanvas has submitted the WebGL2 draw.
+   */
+  frameMs: number;
+  targetEnabled: boolean;
+  sliceHalfAEnabled: boolean;
+  sliceHalfBEnabled: boolean;
+  pointerEnabled: boolean;
+}
+
+export interface MinimalMouseSceneOptions {
+  /**
+   * Measurement hook. Absent on the game-shell path, which does not time itself.
+   * Recording does not change which entities are shown and does not decide hits.
+   */
+  recordUpdate?: (record: SceneUpdateRecord) => void;
+}
+
 export interface MinimalMouseScene {
   /** Runs `step` once per engine frame, then applies the returned snapshot. */
   start(step: () => SceneFrame): void;
@@ -53,7 +79,10 @@ export interface MinimalMouseScene {
  * Full-screen WebGL2 scene: one pooled target, a pointer marker, and a sliced pair.
  * Hit tests stay in game-core. A visual failure does not call `step` again.
  */
-export async function createMinimalMouseScene(canvas: HTMLCanvasElement): Promise<MinimalMouseScene> {
+export async function createMinimalMouseScene(
+  canvas: HTMLCanvasElement,
+  sceneOptions?: MinimalMouseSceneOptions,
+): Promise<MinimalMouseScene> {
   const device = await createWebGl2Device(canvas);
   const app = new AppBase(canvas);
 
@@ -123,7 +152,8 @@ export async function createMinimalMouseScene(canvas: HTMLCanvasElement): Promis
           return;
         }
         started = true;
-        app.on('update', () => {
+
+        const runFrame = (): void => {
           if (disposed) {
             return;
           }
@@ -145,7 +175,41 @@ export async function createMinimalMouseScene(canvas: HTMLCanvasElement): Promis
               console.error('PlayCanvas failed to show a frame. Gameplay hits stay in game-core.', error);
             }
           }
-        });
+        };
+
+        const recordUpdate = sceneOptions?.recordUpdate;
+        if (recordUpdate) {
+          let pending: { updateMs: number; startedAt: number } | null = null;
+          app.on('update', () => {
+            if (disposed) {
+              return;
+            }
+            const startedAt = performance.now();
+            runFrame();
+            if (disposed) {
+              return;
+            }
+            pending = { updateMs: performance.now() - startedAt, startedAt };
+          });
+          app.on('frameend', () => {
+            if (!pending) {
+              return;
+            }
+            const sample = pending;
+            pending = null;
+            const frameMs = performance.now() - sample.startedAt;
+            recordUpdate({
+              updateMs: sample.updateMs,
+              frameMs,
+              targetEnabled: whole.enabled,
+              sliceHalfAEnabled: halfA.enabled,
+              sliceHalfBEnabled: halfB.enabled,
+              pointerEnabled: pointer.enabled,
+            });
+          });
+        } else {
+          app.on('update', runFrame);
+        }
         app.start();
       },
       dispose(): void {

@@ -14,6 +14,19 @@ export interface DebugFrame {
   fruits: readonly FruitState[];
 }
 
+export interface DebugCanvasRecord {
+  /** Milliseconds spent drawing the collider and swept-segment canvas. */
+  canvasMs: number;
+}
+
+export interface DebugPanelOptions {
+  /**
+   * Measurement hook. The game shell does not pass this.
+   * It runs only after a paint while the debug control is on.
+   */
+  recordCanvas?: (record: DebugCanvasRecord) => void;
+}
+
 export interface DebugPanel {
   visible(): boolean;
   paint(frame: DebugFrame): void;
@@ -23,7 +36,7 @@ export interface DebugPanel {
  * Development overlay. The control starts off, and neither the text nor the
  * collider/segment canvas is shown until it is turned on.
  */
-export function mountDevelopmentDebug(parent: ParentNode): DebugPanel {
+export function mountDevelopmentDebug(parent: ParentNode, options?: DebugPanelOptions): DebugPanel {
   const toggle = document.createElement('button');
   toggle.id = 'debug-toggle';
   toggle.type = 'button';
@@ -44,6 +57,7 @@ export function mountDevelopmentDebug(parent: ParentNode): DebugPanel {
   parent.append(visual, overlay, toggle);
 
   let enabled = debugVisualDefaultEnabled;
+  const recordCanvas = options?.recordCanvas;
 
   function setEnabled(next: boolean): void {
     enabled = next;
@@ -88,7 +102,16 @@ export function mountDevelopmentDebug(parent: ParentNode): DebugPanel {
         pointer: frame.pointer,
         activeFruitCount: countActiveFruit(frame.fruits),
       });
-      paintVisual(visual, debugVisualModel(true, frame.pointer, frame.fruits));
+      const draw = (): void => {
+        paintVisual(visual, debugVisualModel(true, frame.pointer, frame.fruits));
+      };
+      if (!recordCanvas) {
+        draw();
+        return;
+      }
+      const startedAt = performance.now();
+      draw();
+      recordCanvas({ canvasMs: performance.now() - startedAt });
     },
   };
 }
