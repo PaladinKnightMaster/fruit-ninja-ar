@@ -146,7 +146,10 @@ async function measureOnce(pageUrl, { runtime, durationMs, steadySkipMs }) {
 
     const query = `runtime=${runtime}&durationMs=${durationMs}&steadySkipMs=${steadySkipMs}`;
     await page.goto(`${pageUrl}?${query}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-    await page.waitForFunction(() => window.__phase4Measure, { timeout: durationMs + 180_000 });
+    page.setDefaultTimeout(durationMs + 180_000);
+    await page.waitForFunction(() => window.__phase4Measure, undefined, {
+      timeout: durationMs + 180_000,
+    });
     const browserVersion = browser.version();
     const result = await page.evaluate(() => window.__phase4Measure);
     if (!result?.ok) {
