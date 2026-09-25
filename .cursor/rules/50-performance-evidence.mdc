@@ -1,0 +1,12 @@
+---
+description: Require measured before/after evidence for performance claims, optimizations, vision rate, or render budget changes.
+alwaysApply: false
+---
+
+# Performance evidence
+
+A performance claim states device, OS, browser and version, resolution, graphics backend, before, after, and the scenario. "Feels faster" is not evidence.
+
+Targets in `docs/04-engineering/01-performance-budget.md` are validation targets, not a promise for every device. Do not fail CI on a noisy wall-clock microbenchmark until the environment is controlled.
+
+Vision and render stay independent. No unbounded frame queue, pointer history, or event log.

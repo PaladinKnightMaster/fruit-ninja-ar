@@ -1,0 +1,18 @@
+---
+description: Decision hierarchy, ADR discipline, and MVP non-goals for Camera Slice.
+alwaysApply: true
+---
+
+# Decision hierarchy
+
+Accepted ADRs beat product requirements, which beat architecture contracts, which beat engineering guidance, which beat roadmap notes.
+
+Changing an accepted decision means a new or superseding ADR. Do not rewrite accepted ADR history.
+
+## Non-goals
+
+Do not add body tracking, hand mesh, avatar, live camera compositing, background segmentation, object detection, YOLO, depth, WebXR, multiplayer, accounts, a backend, native packaging, runtime mesh cutting, or a general physics engine.
+
+## Before a structural change
+
+Read `AGENTS.md` and the doc it routes to. Run `pnpm boundaries` after editing imports.

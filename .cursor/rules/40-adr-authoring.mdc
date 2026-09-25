@@ -1,0 +1,15 @@
+---
+description: How to add or supersede an Architecture Decision Record.
+globs: "docs/03-adrs/**/*.md"
+alwaysApply: false
+---
+
+# ADR authoring
+
+Copy `docs/03-adrs/000-adr-template.md` section for section: Status, Date, Decision owners, Supersedes, Superseded by, Context, Decision, Decision drivers, Considered options, Consequences, Guardrails, Validation, Revisit when, References.
+
+Number the next file `NNN-kebab-title.md`. Set Status to Accepted only when the decision is the baseline.
+
+Do not edit the Decision text of an accepted ADR. Supersede it: point the old ADR at the new one, and point the new ADR back.
+
+Update `docs/INDEX.md` and `CHANGELOG.md` in the same change.

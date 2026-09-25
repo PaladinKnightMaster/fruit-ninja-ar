@@ -1,0 +1,23 @@
+---
+description: Collision, lifecycle, and replay invariants tests must enforce.
+globs: "{**/*.test.ts,tests/**/*.ts}"
+alwaysApply: false
+---
+
+# Testing invariants
+
+Collision and fruit-lifecycle work is tests first.
+
+Assert all of these:
+
+1. No `FruitSlicedEvent` when `continuous` is false.
+2. One fruit emits at most one slice event.
+3. Lost tracking disables slash immediately.
+4. Non-finite pointer coordinates never reach collision.
+5. Velocity uses elapsed timestamps.
+6. Same replay seed and config produce the same collision output.
+7. A renderer or effect failure cannot create gameplay hits.
+
+Cover these collision cases: endpoints outside but the segment crosses the center (hit); segment stops before the radius (miss); tangent defined consistently; zero-length segment at zero speed (no slash); giant reacquisition segment (no hit); one slash may hit multiple fruit once each.
+
+Replay fixtures live in `packages/test-fixtures` and run from `tests/replay`.

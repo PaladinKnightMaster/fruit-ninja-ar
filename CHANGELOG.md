@@ -21,3 +21,7 @@ Accepted baseline decisions:
 - input record/replay
 - no YOLO in MVP
 - no runtime mesh cutting
+
+## 2026-09-24 — Agentic development environment
+
+Flattened this package to the repository root and added the local agent environment: `AGENTS.md`, scoped Cursor rules, specialist subagents, skills, and hook gates for package boundaries and excluded dependencies. The monorepo skeleton matches `docs/02-architecture/04-repository-layout.md`. Gameplay is not implemented yet.

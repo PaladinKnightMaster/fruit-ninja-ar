@@ -74,3 +74,7 @@ Generated baseline: 2026-09-24
 - [Future Design Note — Live Camera AR Mode](06-future/02-camera-ar-mode.md)
 - [Future Design Note — Avatar Mode](06-future/03-avatar-mode.md)
 - [Future Design Note — Native Packaging](06-future/04-native-packaging.md)
+
+## 07-agents
+
+- [Agentic Development Environment](07-agents/01-agentic-development-environment.md)
