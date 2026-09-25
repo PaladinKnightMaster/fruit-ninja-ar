@@ -68,6 +68,7 @@ describe('debug overlay', () => {
         pointer: pointer(),
         activeFruitCount: 1,
         vision: null,
+        quality: null,
       }),
     ).toBe('');
   });
@@ -79,6 +80,7 @@ describe('debug overlay', () => {
       pointer: pointer({ slashActive: false, trackingState: 'temporarily-lost' }),
       activeFruitCount: 2,
       vision: null,
+      quality: null,
     });
 
     expect(text).toContain('slash segments considered: 4');
@@ -97,7 +99,10 @@ describe('debug overlay', () => {
     expect(text).toContain('speed: 0.015000');
     expect(text).toContain('slash active: no');
     expect(text).toContain('tracking state: temporarily-lost');
+    expect(text).toContain('tracking transitions: —');
     expect(text).toContain('confidence: 0.900');
+    expect(text).toContain('input age median: —');
+    expect(text).toContain('input age p95: —');
     expect(text).toContain('frames submitted: —');
     expect(text).toContain('frames skipped: —');
     expect(text).toContain('inference time: —');
@@ -112,6 +117,7 @@ describe('debug overlay', () => {
       pointer: pointer({ confidence: 0.42, trackingState: 'tracked' }),
       activeFruitCount: 1,
       vision: { framesSubmitted: 7, framesSkipped: 2, inferenceMs: 12.3454 },
+      quality: null,
     });
 
     expect(text).toContain('tracking state: tracked');
@@ -126,6 +132,7 @@ describe('debug overlay', () => {
       pointer: pointer(),
       activeFruitCount: 1,
       vision: { framesSubmitted: 0, framesSkipped: 0, inferenceMs: null },
+      quality: null,
     });
     expect(waiting).toContain('frames submitted: 0');
     expect(waiting).toContain('frames skipped: 0');
@@ -140,14 +147,38 @@ describe('debug overlay', () => {
       pointer: null,
       activeFruitCount: 0,
       vision: null,
+      quality: null,
     });
     expect(text).toContain('pointer x: —');
     expect(text).toContain('pointer y: —');
     expect(text).toContain('speed: —');
     expect(text).toContain('slash active: —');
     expect(text).toContain('tracking state: —');
+    expect(text).toContain('tracking transitions: —');
     expect(text).toContain('confidence: —');
+    expect(text).toContain('input age median: —');
+    expect(text).toContain('input age p95: —');
     expect(text).toContain('inference time: —');
+  });
+
+  it('shows input-age median, p95, and the tracking transition count', () => {
+    const text = formatDebugOverlay({
+      visible: true,
+      counters: counters(),
+      pointer: pointer(),
+      activeFruitCount: 1,
+      vision: null,
+      quality: {
+        inputAgeMedianMs: 19,
+        inputAgeP95Ms: 60,
+        sampleCount: 20,
+        trackingTransitions: 4,
+      },
+    });
+
+    expect(text).toContain('input age median: 19.000 ms');
+    expect(text).toContain('input age p95: 60.000 ms');
+    expect(text).toContain('tracking transitions: 4');
   });
 
   it('counts only fruit that are active', () => {

@@ -98,6 +98,8 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement): Promise<void> {
                 inferenceMs: vision?.lastInferenceMs() ?? null,
               }
             : null,
+          quality:
+            selection.useCamera && camera ? camera.inputQuality() : provider.inputQuality(),
         });
       }
       return {

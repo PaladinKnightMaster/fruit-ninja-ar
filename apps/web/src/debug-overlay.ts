@@ -1,6 +1,7 @@
 import type { FruitState, PointerState } from '@camera-slice/contracts';
 import { slashRejectReasons } from '@camera-slice/game-core';
 import type { GameDebugCounters } from '@camera-slice/game-core';
+import type { InputQualitySnapshot } from '@camera-slice/input-core';
 
 /** Collider rings and the swept segment stay hidden until the debug control is on. */
 export const debugVisualDefaultEnabled = false;
@@ -57,6 +58,8 @@ export function formatDebugOverlay(input: {
   pointer: PointerState | null;
   activeFruitCount: number;
   vision: DebugVisionStats | null;
+  /** Null when the active provider has not reported a quality snapshot. */
+  quality: InputQualitySnapshot | null;
 }): string {
   if (!input.visible) {
     return '';
@@ -78,7 +81,10 @@ export function formatDebugOverlay(input: {
     `speed: ${formatNumber(pointer?.speed, 6)}`,
     `slash active: ${pointer ? (pointer.slashActive ? 'yes' : 'no') : '—'}`,
     `tracking state: ${pointer?.trackingState ?? '—'}`,
+    `tracking transitions: ${formatCount(input.quality?.trackingTransitions)}`,
     `confidence: ${formatNumber(pointer?.confidence, 3)}`,
+    `input age median: ${formatMs(input.quality?.inputAgeMedianMs)}`,
+    `input age p95: ${formatMs(input.quality?.inputAgeP95Ms)}`,
     `frames submitted: ${input.vision ? String(input.vision.framesSubmitted) : '—'}`,
     `frames skipped: ${input.vision ? String(input.vision.framesSkipped) : '—'}`,
     `inference time: ${input.vision ? formatInference(input.vision.inferenceMs) : '—'}`,
@@ -153,4 +159,18 @@ function formatInference(value: number | null): string {
     return '—';
   }
   return `${value.toFixed(3)} ms`;
+}
+
+function formatMs(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return '—';
+  }
+  return `${value.toFixed(3)} ms`;
+}
+
+function formatCount(value: number | undefined): string {
+  if (value === undefined || !Number.isFinite(value)) {
+    return '—';
+  }
+  return String(value);
 }

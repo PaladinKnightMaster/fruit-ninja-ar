@@ -12,6 +12,8 @@ import {
   defaultExponentialFilterConfig,
 } from './exponential-filter';
 import type { ExponentialFilterConfig } from './exponential-filter';
+import { createInputQualityTracker } from './input-quality';
+import type { InputQualitySnapshot } from './input-quality';
 import { imageLandmarkToNormalizedGameplay } from './mirror';
 import { createTrackingStateMachine } from './tracking-machine';
 import type { TrackingDecision } from './tracking-machine';
@@ -34,6 +36,8 @@ export interface VisionPointerProcessor {
   /** Fatal camera or vision failure. Slash eligibility ends immediately. */
   fail(sourceTimestampMs: number, processedTimestampMs: number): PointerState | null;
   getLatest(): PointerState | null;
+  /** Median and p95 input age, plus the count of tracking-state changes. */
+  inputQuality(): InputQualitySnapshot;
 }
 
 /**
@@ -52,9 +56,18 @@ export function createVisionPointerProcessor(
     temporaryLossMs: options.tracking.temporaryLossMs,
   });
   const filter = createExponentialPositionFilter(options.filter ?? defaultExponentialFilterConfig);
+  const quality = createInputQualityTracker();
   const mirrorX = options.tracking.mirrorX;
   let latest: PointerState | null = null;
   let held: NormalizedGameplayVec2 | null = null;
+
+  function observe(decisionState: TrackingState, state: PointerState | null): PointerState | null {
+    quality.noteTrackingState(state?.trackingState ?? decisionState);
+    if (state) {
+      quality.recordAge(state.processedTimestampMs - state.sourceTimestampMs);
+    }
+    return state;
+  }
 
   function processedNow(sourceTimestampMs: number, processedTimestampMs: number): number {
     return Number.isFinite(processedTimestampMs) ? processedTimestampMs : sourceTimestampMs;
@@ -129,6 +142,7 @@ export function createVisionPointerProcessor(
       filter.clear();
       latest = null;
       held = null;
+      quality.reset();
     },
     push(observation: VisionObservation, processedTimestampMs: number): PointerState | null {
       const gameplay = observation.indexTip
@@ -142,26 +156,33 @@ export function createVisionPointerProcessor(
       });
       if (decision.trackingState === 'tracked' && gameplay) {
         const filtered = decision.reacquired ? filter.reset(gameplay) : filter.push(gameplay);
-        return publish(
-          filtered,
-          observation,
-          decision,
-          processedTimestampMs,
+        return observe(
+          decision.trackingState,
+          publish(filtered, observation, decision, processedTimestampMs),
         );
       }
-      return holdLost(
-        observation.sourceTimestampMs,
-        processedTimestampMs,
+      return observe(
         decision.trackingState,
-        Number.isFinite(observation.confidence) ? observation.confidence : 0,
+        holdLost(
+          observation.sourceTimestampMs,
+          processedTimestampMs,
+          decision.trackingState,
+          Number.isFinite(observation.confidence) ? observation.confidence : 0,
+        ),
       );
     },
     fail(sourceTimestampMs: number, processedTimestampMs: number): PointerState | null {
       const decision = machine.fail();
-      return holdLost(sourceTimestampMs, processedTimestampMs, decision.trackingState, 0);
+      return observe(
+        decision.trackingState,
+        holdLost(sourceTimestampMs, processedTimestampMs, decision.trackingState, 0),
+      );
     },
     getLatest(): PointerState | null {
       return latest ? copyPointerState(latest) : null;
+    },
+    inputQuality(): InputQualitySnapshot {
+      return quality.snapshot();
     },
   };
 }
