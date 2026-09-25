@@ -6,6 +6,10 @@ export {
   sprintReplaySession,
   toReplayProviderFixture,
 } from './sprint-fixtures';
+export {
+  phase2ReplayFixtures,
+  toPhase2ReplayProviderFixture,
+} from './phase-2-fixtures';
 export type {
   FixtureFruit,
   ReplayProviderFixture,
@@ -14,3 +18,9 @@ export type {
   SprintReplaySession,
   TimestampedPointerSample,
 } from './sprint-fixtures';
+export type {
+  Phase2FixtureId,
+  Phase2PointerSample,
+  Phase2ReplayFixture,
+  Phase2ReplayProviderFixture,
+} from './phase-2-fixtures';
