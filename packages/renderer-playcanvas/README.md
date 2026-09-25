@@ -2,7 +2,7 @@
 
 PlayCanvas standalone renderer. Presentation only.
 
-The Phase 0 scene is a full-screen WebGL2 view with one pooled target, a pointer marker, and a sliced pair of primitives. Those four entities are the whole pool (`pooledVisualSlots`); spawning or slicing does not allocate another. Visuals follow game-core fruit state and `fruit-sliced` events. This package does not decide hits and does not import MediaPipe, vision, or the camera adapter.
+The playable scene is a full-screen WebGL2 view with a fixed fruit pool, a pointer marker, and a fixed pool of slice splits (`pooledVisualSlots`). Spawning, missing, or slicing does not allocate another entity. Active fruit come from the session's active set. A fruit that leaves that set, including a miss, loses its slot. A `fruit-sliced` event shows a short split at the event hit point. The web shell draws `score()` from that same session. This package does not decide hits and does not import MediaPipe, vision, or the camera adapter.
 
 Collider rings and the swept-segment stroke are a development visual in the web shell. They stay off unless that control is on, and they are not drawn here.
 
@@ -12,7 +12,7 @@ Baseline only. The scene was not changed to chase a lower time, so there is no b
 
 The Node simulation baseline stays in `packages/game-core/README.md`. That path does not draw. This table is the browser visual path.
 
-This phase draws one pooled target. `presentTarget` places the first fruit into that slot. The burst is repeated slice presentation of that target plus the debug canvas, not eight meshes. Each measured cycle is two frames: the pooled target, then the two slice halves. The pointer marker is shown on both. The debug control starts off. The harness turns it on, and the canvas then draws the swept segment and the collider. The renderer does not decide the slice. The page feeds a prepared `fruit-sliced` event and does not run collision.
+The table below was recorded when the scene had one target slot and one sliced pair. The playable scene now keeps eight fruit slots and eight split pairs, created once. This change does not publish a new frame time. The burst in that recording was repeated slice presentation of the single target plus the debug canvas. Each measured cycle was two frames: the pooled target, then the two slice halves. The pointer marker was shown on both. The debug control starts off. The harness turns it on, and the canvas then draws the swept segment and the collider. The renderer does not decide the slice. The page feeds a prepared `fruit-sliced` event and does not run collision.
 
 Times are main-thread `performance.now()` spans. They are not a GPU timer query and they are not the wait between animation frames. On this Chromium the clock stepped by about 0.1 ms. The PlayCanvas `update` span is the `app.on('update')` callback in `src/scene.ts`: the prepared frame, the debug-panel paint the shell runs inside that step (the same place as `apps/web/src/main.ts`), and entity placement. The frame span runs from the start of that callback through PlayCanvas `frameend`, after the WebGL2 draw is submitted. The debug-canvas span is `paintVisual` in `apps/web/src/debug-panel.ts`. The update span already includes the canvas span.
 

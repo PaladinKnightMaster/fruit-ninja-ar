@@ -16,11 +16,15 @@ import type { GraphicsDevice } from 'playcanvas';
 import {
   backgroundColor,
   cameraDistance,
+  fruitSlotNames,
+  hitFeedbackDurationMs,
+  hitFeedbackRadius,
+  hitSlotNames,
   orthoHalfHeight,
   pointerColor,
   pointerMarkerRadius,
   pointerPlaneZ,
-  pooledVisualSlots,
+  pointerSlotName,
   primitiveSphereRadius,
   sliceColor,
   sliceHalfOffset,
@@ -33,19 +37,34 @@ import {
   sphereScaleForGameplayRadius,
 } from './gameplay-space';
 import type { WorldPoint } from './gameplay-space';
-import { hiddenTargetVisual, presentPointer, presentTarget } from './present';
-import type { TargetVisual } from './present';
+import {
+  colliderRadiusFor,
+  presentActiveFruits,
+  presentHitFeedback,
+  presentPointer,
+} from './present';
+import type { ActiveFruitVisual, HitFeedbackVisual } from './present';
 
-/** One frame of authoritative state. The scene does not produce these events. */
+/**
+ * One frame of authoritative state. The scene does not produce these events.
+ * `activeFruits` is the set still in play. Missed and sliced fruit are omitted.
+ */
 export interface SceneFrame {
-  fruits: readonly FruitState[];
+  activeFruits: readonly FruitState[];
   pointer: PointerState | null;
   events: readonly GameEvent[];
+  /**
+   * Milliseconds on the presentation clock. Hit feedback hides when this
+   * reaches the split's `hideAtMs`. It is not a collision timestamp.
+   */
+  nowMs: number;
 }
 
 /**
  * Timing for one presented frame. The game shell does not ask for this.
  * Slot flags report what was enabled after presentation. They are not a hit test.
+ * The fruit and split flags describe pool slot 0, which is the whole picture
+ * when one fruit is on screen.
  */
 export interface SceneUpdateRecord {
   /** Milliseconds inside the PlayCanvas `update` callback, before the draw. */
@@ -75,9 +94,14 @@ export interface MinimalMouseScene {
   dispose(): void;
 }
 
+interface HitSlot {
+  halfA: Entity;
+  halfB: Entity;
+}
+
 /**
- * Full-screen WebGL2 scene: one pooled target, a pointer marker, and a sliced pair.
- * Mouse and camera samples share that pointer marker.
+ * Full-screen WebGL2 scene: a fixed fruit pool, a pointer marker, and a fixed
+ * pool of slice splits. Mouse and camera samples share that pointer marker.
  * Hit tests stay in game-core. A visual failure does not call `step` again.
  * The live camera is not a texture in this scene.
  */
@@ -113,13 +137,15 @@ export async function createMinimalMouseScene(
     const targetMaterial = createFlatMaterial(targetColor);
     const sliceMaterial = createFlatMaterial(sliceColor);
     const pointerMaterial = createFlatMaterial(pointerColor);
-    const [targetSlot, sliceHalfASlot, sliceHalfBSlot, pointerSlot] = pooledVisualSlots;
-    const whole = createSphere(targetSlot, targetMaterial, app);
-    const halfA = createSphere(sliceHalfASlot, sliceMaterial, app);
-    const halfB = createSphere(sliceHalfBSlot, sliceMaterial, app);
-    const pointer = createSphere(pointerSlot, pointerMaterial, app);
+    const fruitEntities = fruitSlotNames.map((name) => createSphere(name, targetMaterial, app));
+    const hitSlots: HitSlot[] = hitSlotNames.map(([nameA, nameB]) => ({
+      halfA: createSphere(nameA, sliceMaterial, app),
+      halfB: createSphere(nameB, sliceMaterial, app),
+    }));
+    const pointer = createSphere(pointerSlotName, pointerMaterial, app);
 
-    let targetVisual: TargetVisual = hiddenTargetVisual;
+    let activeVisuals: readonly ActiveFruitVisual[] = [];
+    let hitVisuals: readonly HitFeedbackVisual[] = [];
     let started = false;
     let disposed = false;
     let reportedStepFailure = false;
@@ -134,17 +160,36 @@ export async function createMinimalMouseScene(
       return width / height;
     }
 
+    function hideAllFruit(): void {
+      for (const entity of fruitEntities) {
+        hide(entity);
+      }
+      for (const slot of hitSlots) {
+        hide(slot.halfA);
+        hide(slot.halfB);
+      }
+    }
+
     function applyFrame(frame: SceneFrame): void {
+      const previousActive = activeVisuals;
+      activeVisuals = presentActiveFruits(previousActive, frame.activeFruits, fruitEntities.length);
+      hitVisuals = presentHitFeedback(
+        hitVisuals,
+        frame.events,
+        (fruitId) => colliderRadiusFor(fruitId, activeVisuals, previousActive, hitFeedbackRadius),
+        frame.nowMs,
+        hitFeedbackDurationMs,
+        hitSlots.length,
+      );
+
       const viewAspect = aspect();
-      targetVisual = presentTarget(targetVisual, frame.fruits, frame.events);
       if (!viewAspect) {
-        hide(whole);
-        hide(halfA);
-        hide(halfB);
+        hideAllFruit();
         hide(pointer);
         return;
       }
-      placeTarget(whole, halfA, halfB, targetVisual, viewAspect);
+      placeActiveFruits(fruitEntities, activeVisuals, viewAspect);
+      placeHitFeedback(hitSlots, hitVisuals, viewAspect);
       placePointer(pointer, presentPointer(frame.pointer), viewAspect);
     }
 
@@ -200,12 +245,14 @@ export async function createMinimalMouseScene(
             const sample = pending;
             pending = null;
             const frameMs = performance.now() - sample.startedAt;
+            const firstFruit = fruitEntities[0];
+            const firstHit = hitSlots[0];
             recordUpdate({
               updateMs: sample.updateMs,
               frameMs,
-              targetEnabled: whole.enabled,
-              sliceHalfAEnabled: halfA.enabled,
-              sliceHalfBEnabled: halfB.enabled,
+              targetEnabled: firstFruit?.enabled ?? false,
+              sliceHalfAEnabled: firstHit?.halfA.enabled ?? false,
+              sliceHalfBEnabled: firstHit?.halfB.enabled ?? false,
               pointerEnabled: pointer.enabled,
             });
           });
@@ -235,67 +282,77 @@ export async function createMinimalMouseScene(
   }
 }
 
-function placeTarget(
-  whole: Entity,
-  halfA: Entity,
-  halfB: Entity,
-  visual: TargetVisual,
+function placeActiveFruits(
+  entities: readonly Entity[],
+  visuals: readonly ActiveFruitVisual[],
   aspect: number,
 ): void {
-  if (visual.appearance === 'hidden' || !visual.position) {
-    hide(whole);
-    hide(halfA);
-    hide(halfB);
-    return;
-  }
-
-  const scale = sphereScaleForGameplayRadius(
-    visual.colliderRadius,
-    aspect,
-    orthoHalfHeight,
-    primitiveSphereRadius,
-  );
-  if (!scale) {
-    hide(whole);
-    hide(halfA);
-    hide(halfB);
-    return;
-  }
-
-  if (visual.appearance === 'whole') {
-    const world = gameplayToWorld(visual.position, aspect, orthoHalfHeight);
-    if (!world) {
-      hide(whole);
-      hide(halfA);
-      hide(halfB);
-      return;
+  for (let index = 0; index < entities.length; index += 1) {
+    const entity = entities[index];
+    const visual = visuals[index];
+    if (!entity) {
+      continue;
     }
-    showSphere(whole, world, scale, targetPlaneZ);
-    hide(halfA);
-    hide(halfB);
-    return;
+    if (!visual) {
+      hide(entity);
+      continue;
+    }
+    const scale = sphereScaleForGameplayRadius(
+      visual.colliderRadius,
+      aspect,
+      orthoHalfHeight,
+      primitiveSphereRadius,
+    );
+    const world = gameplayToWorld(visual.position, aspect, orthoHalfHeight);
+    if (!scale || !world) {
+      hide(entity);
+      continue;
+    }
+    showSphere(entity, world, scale, targetPlaneZ);
   }
+}
 
-  const axis = (visual.slashDirection && gameplayPerpendicular(visual.slashDirection)) || { x: 1, y: 0 };
-  const centerA = {
-    x: visual.position.x + axis.x * sliceHalfOffset,
-    y: visual.position.y + axis.y * sliceHalfOffset,
-  };
-  const centerB = {
-    x: visual.position.x - axis.x * sliceHalfOffset,
-    y: visual.position.y - axis.y * sliceHalfOffset,
-  };
-  const worldA = gameplayToWorld(centerA, aspect, orthoHalfHeight);
-  const worldB = gameplayToWorld(centerB, aspect, orthoHalfHeight);
-  if (!worldA || !worldB) {
-    hide(whole);
-    hide(halfA);
-    hide(halfB);
-    return;
+function placeHitFeedback(
+  slots: readonly HitSlot[],
+  visuals: readonly HitFeedbackVisual[],
+  aspect: number,
+): void {
+  for (let index = 0; index < slots.length; index += 1) {
+    const slot = slots[index];
+    const visual = visuals[index];
+    if (!slot) {
+      continue;
+    }
+    if (!visual) {
+      hide(slot.halfA);
+      hide(slot.halfB);
+      continue;
+    }
+    const scale = sphereScaleForGameplayRadius(
+      visual.colliderRadius,
+      aspect,
+      orthoHalfHeight,
+      primitiveSphereRadius,
+    );
+    const axis = gameplayPerpendicular(visual.slashDirection) ?? { x: 1, y: 0 };
+    const centerA = {
+      x: visual.position.x + axis.x * sliceHalfOffset,
+      y: visual.position.y + axis.y * sliceHalfOffset,
+    };
+    const centerB = {
+      x: visual.position.x - axis.x * sliceHalfOffset,
+      y: visual.position.y - axis.y * sliceHalfOffset,
+    };
+    const worldA = gameplayToWorld(centerA, aspect, orthoHalfHeight);
+    const worldB = gameplayToWorld(centerB, aspect, orthoHalfHeight);
+    if (!scale || !worldA || !worldB) {
+      hide(slot.halfA);
+      hide(slot.halfB);
+      continue;
+    }
+    showSphere(slot.halfA, worldA, scale, targetPlaneZ);
+    showSphere(slot.halfB, worldB, scale, targetPlaneZ);
   }
-  hide(whole);
-  showSphere(halfA, worldA, scale, targetPlaneZ);
-  showSphere(halfB, worldB, scale, targetPlaneZ);
 }
 
 function placePointer(entity: Entity, visual: { visible: boolean; position: { x: number; y: number } | null }, aspect: number): void {

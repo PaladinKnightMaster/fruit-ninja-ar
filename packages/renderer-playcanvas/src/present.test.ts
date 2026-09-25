@@ -1,7 +1,12 @@
 import type { FruitState, GameEvent, PointerState } from '@camera-slice/contracts';
 import { describe, expect, it } from 'vitest';
-import { hiddenTargetVisual, presentPointer, presentTarget } from './present';
-import type { TargetVisual } from './present';
+import { hitFeedbackDurationMs } from './scene-config';
+import {
+  colliderRadiusFor,
+  presentActiveFruits,
+  presentHitFeedback,
+  presentPointer,
+} from './present';
 
 function fruit(overrides: Partial<FruitState> = {}): FruitState {
   return {
@@ -46,57 +51,133 @@ function slicedEvent(fruitId = 'fruit-1'): GameEvent {
   };
 }
 
-describe('presentTarget', () => {
-  it('keeps an active fruit whole when no slice event arrived', () => {
-    const visual = presentTarget(hiddenTargetVisual, [fruit()], []);
-    expect(visual.appearance).toBe('whole');
-    expect(visual.slashDirection).toBeNull();
+describe('presentActiveFruits', () => {
+  it('draws every active fruit', () => {
+    const visuals = presentActiveFruits(
+      [],
+      [fruit({ id: 'a' }), fruit({ id: 'b', position: { x: 0.7, y: 0.4 } })],
+      8,
+    );
+    expect(visuals.map((visual) => visual.fruitId)).toEqual(['a', 'b']);
+    expect(visuals[0]?.position).toEqual({ x: 0.4, y: 0.5 });
+    expect(visuals[1]?.position).toEqual({ x: 0.7, y: 0.4 });
   });
 
-  it('shows a slice from the fruit-sliced event and keeps that direction', () => {
-    const sliced = presentTarget(hiddenTargetVisual, [fruit({ lifecycle: 'sliced' })], [slicedEvent()]);
-    expect(sliced.appearance).toBe('sliced');
-    expect(sliced.slashDirection).toEqual({ x: 0, y: 1 });
-
-    const held = presentTarget(sliced, [fruit({ lifecycle: 'sliced' })], []);
-    expect(held.appearance).toBe('sliced');
-    expect(held.slashDirection).toEqual({ x: 0, y: 1 });
+  it('removes a fruit that leaves the active set', () => {
+    const previous = presentActiveFruits(
+      [],
+      [fruit({ id: 'fallen' }), fruit({ id: 'aloft', position: { x: 0.6, y: 0.4 } })],
+      8,
+    );
+    const next = presentActiveFruits(previous, [fruit({ id: 'aloft', position: { x: 0.6, y: 0.4 } })], 8);
+    expect(next.map((visual) => visual.fruitId)).toEqual(['aloft']);
   });
 
-  it('does not slice a fruit because another id was sliced', () => {
-    const visual = presentTarget(hiddenTargetVisual, [fruit()], [slicedEvent('fruit-2')]);
-    expect(visual.appearance).toBe('whole');
-    expect(visual.slashDirection).toBeNull();
-  });
-
-  it('shows a missed fruit whole and hides it once it is gone', () => {
-    const missed = presentTarget(hiddenTargetVisual, [fruit({ lifecycle: 'missed' })], []);
-    expect(missed.appearance).toBe('whole');
-    expect(presentTarget(missed, [], [])).toEqual(hiddenTargetVisual);
-  });
-
-  it('drops a stored slash when the next fruit has a new id', () => {
-    const sliced: TargetVisual = {
-      fruitId: 'fruit-1',
-      appearance: 'sliced',
-      position: { x: 0.4, y: 0.5 },
-      colliderRadius: 0.08,
-      slashDirection: { x: 1, y: 0 },
-    };
-    const next = presentTarget(sliced, [fruit({ id: 'fruit-2' })], []);
-    expect(next.appearance).toBe('whole');
-    expect(next.slashDirection).toBeNull();
+  it('does not draw a missed or sliced fruit that is still passed in', () => {
+    const visuals = presentActiveFruits(
+      [],
+      [fruit({ id: 'missed', lifecycle: 'missed' }), fruit({ id: 'cut', lifecycle: 'sliced' }), fruit({ id: 'live' })],
+      8,
+    );
+    expect(visuals.map((visual) => visual.fruitId)).toEqual(['live']);
   });
 
   it('hides a fruit with a non-finite position', () => {
-    expect(presentTarget(hiddenTargetVisual, [fruit({ position: { x: Number.NaN, y: 0.2 } })], [])).toBe(
-      hiddenTargetVisual,
-    );
+    expect(
+      presentActiveFruits([], [fruit({ position: { x: Number.NaN, y: 0.2 } })], 8),
+    ).toEqual([]);
   });
 
-  it('presents only the first fruit in the pooled slot', () => {
-    const visual = presentTarget(hiddenTargetVisual, [fruit({ id: 'first' }), fruit({ id: 'second' })], []);
-    expect(visual.fruitId).toBe('first');
+  it('keeps a fixed pool and prefers fruit already on screen', () => {
+    const previous = presentActiveFruits([], [fruit({ id: 'f-0' }), fruit({ id: 'f-1' })], 2);
+    const next = presentActiveFruits(
+      previous,
+      [fruit({ id: 'f-1' }), fruit({ id: 'f-2' }), fruit({ id: 'f-0' })],
+      2,
+    );
+    expect(next.map((visual) => visual.fruitId)).toEqual(['f-0', 'f-1']);
+  });
+});
+
+describe('presentHitFeedback', () => {
+  it('shows a split from a fruit-sliced event and keeps it until the duration elapses', () => {
+    const shown = presentHitFeedback([], [slicedEvent()], () => 0.08, 1_000, hitFeedbackDurationMs, 4);
+    expect(shown).toEqual([
+      {
+        fruitId: 'fruit-1',
+        position: { x: 0.4, y: 0.5 },
+        slashDirection: { x: 0, y: 1 },
+        colliderRadius: 0.08,
+        hideAtMs: 1_000 + hitFeedbackDurationMs,
+      },
+    ]);
+
+    const held = presentHitFeedback(
+      shown,
+      [],
+      () => 0.08,
+      1_000 + hitFeedbackDurationMs - 1,
+      hitFeedbackDurationMs,
+      4,
+    );
+    expect(held).toEqual(shown);
+
+    const hidden = presentHitFeedback(
+      held,
+      [],
+      () => 0.08,
+      1_000 + hitFeedbackDurationMs,
+      hitFeedbackDurationMs,
+      4,
+    );
+    expect(hidden).toEqual([]);
+  });
+
+  it('uses the last drawn radius and does not treat a miss as a hit', () => {
+    const previous = presentActiveFruits([], [fruit({ id: 'a', colliderRadius: 0.11 })], 8);
+    const active = presentActiveFruits(previous, [], 8);
+    const hits = presentHitFeedback(
+      [],
+      [slicedEvent('a'), { type: 'fruit-missed', fruitId: 'b' }],
+      (fruitId) => colliderRadiusFor(fruitId, active, previous, 0.08),
+      10,
+      hitFeedbackDurationMs,
+      8,
+    );
+    expect(hits.map((hit) => [hit.fruitId, hit.colliderRadius])).toEqual([['a', 0.11]]);
+  });
+
+  it('shows one split per sliced fruit and does not invent a second slot for the same id', () => {
+    const hits = presentHitFeedback(
+      [],
+      [slicedEvent('a'), slicedEvent('b'), slicedEvent('a')],
+      () => 0.08,
+      0,
+      hitFeedbackDurationMs,
+      8,
+    );
+    expect(hits.map((hit) => hit.fruitId)).toEqual(['a', 'b']);
+  });
+
+  it('does not place a split when the hit point is non-finite', () => {
+    const event = slicedEvent();
+    if (event.type !== 'fruit-sliced') {
+      throw new Error('expected a slice event');
+    }
+    event.payload.hitPoint = { x: Number.NaN, y: 0.5 };
+    expect(presentHitFeedback([], [event], () => 0.08, 0, hitFeedbackDurationMs, 8)).toEqual([]);
+  });
+
+  it('stops adding splits when the feedback pool is full', () => {
+    const hits = presentHitFeedback(
+      [],
+      [slicedEvent('a'), slicedEvent('b'), slicedEvent('c')],
+      () => 0.08,
+      0,
+      hitFeedbackDurationMs,
+      2,
+    );
+    expect(hits.map((hit) => hit.fruitId)).toEqual(['a', 'b']);
   });
 });
 

@@ -56,15 +56,19 @@ const sliceEvent: GameEvent = {
 };
 
 const wholeFrame: SceneFrame = {
-  fruits: [activeFruit],
+  activeFruits: [activeFruit],
   pointer,
   events: [],
+  // Later than any split started at the slice timestamp, so the whole frame
+  // shows the fruit and not leftover feedback.
+  nowMs: 10_000,
 };
 
 const slicedFrame: SceneFrame = {
-  fruits: [slicedFruit],
+  activeFruits: [],
   pointer,
   events: [sliceEvent],
+  nowMs: 32,
 };
 
 const counters = {
