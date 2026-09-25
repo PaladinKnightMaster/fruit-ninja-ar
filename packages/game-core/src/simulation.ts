@@ -1,0 +1,395 @@
+import type {
+  FruitSlicedEvent,
+  FruitState,
+  GameClock,
+  GameConfig,
+  GameEvent,
+  NormalizedGameplayVec2,
+  PointerState,
+  RandomSource,
+  SlashConfig,
+} from '@camera-slice/contracts';
+import { sweptSegmentCircle } from './collision';
+import type { SimulationConfig } from './config';
+import { integrateFruitMotion } from './kinematics';
+import { copyVec, isFiniteVec } from './vec';
+
+/** Fields for one fruit. Omitted motion fields use the simulation config. */
+export interface SpawnFruitSpec {
+  id?: string;
+  type?: string;
+  position: NormalizedGameplayVec2;
+  velocity: NormalizedGameplayVec2;
+  rotation?: number;
+  angularVelocity?: number;
+  colliderRadius?: number;
+}
+
+/**
+ * Authoritative simulation. Call `update` once per pointer sample.
+ * Pass null when the input stream has no new sample.
+ */
+export interface GameSimulation {
+  update(pointer: PointerState | null): readonly GameEvent[];
+  spawnFruit(spec: SpawnFruitSpec): FruitState;
+  fruits(): readonly FruitState[];
+  score(): number;
+}
+
+interface LiveFruit {
+  state: FruitState;
+  phaseEnteredAtMs: number;
+}
+
+interface SimulationDeps {
+  clock: GameClock;
+  random: RandomSource;
+  config: GameConfig;
+  simulation: SimulationConfig;
+}
+
+/**
+ * Fixed-step fruit motion and swept slicing.
+ * The clock is sampled at construction and on each update. Elapsed time is the
+ * gap between successive finite, non-decreasing reads. A backward or non-finite
+ * read is ignored, so it cannot integrate or slice.
+ */
+export function createGameSimulation(deps: SimulationDeps): GameSimulation {
+  return new Simulation(deps);
+}
+
+class Simulation implements GameSimulation {
+  readonly #clock: GameClock;
+  readonly #random: RandomSource;
+  readonly #slash: SlashConfig;
+  readonly #simulation: SimulationConfig;
+  #fruits: LiveFruit[] = [];
+  #pending: GameEvent[] = [];
+  #score = 0;
+  #nextId = 1;
+  #lastClockMs: number;
+  #simulatedMs: number;
+  #accumulatorMs = 0;
+  #spawnCreditMs = 0;
+
+  constructor(deps: SimulationDeps) {
+    const startMs = deps.clock.nowMs();
+    if (!Number.isFinite(startMs)) {
+      throw new Error('GameClock.nowMs() must be finite when the simulation is created');
+    }
+    this.#clock = deps.clock;
+    this.#random = deps.random;
+    this.#slash = {
+      minSpeed: deps.config.slash.minSpeed,
+      pointerRadius: deps.config.slash.pointerRadius,
+    };
+    this.#simulation = {
+      ...deps.simulation,
+      fruit: { ...deps.simulation.fruit },
+    };
+    assertSimulation(this.#simulation, this.#slash);
+    this.#lastClockMs = startMs;
+    this.#simulatedMs = startMs;
+  }
+
+  update(pointer: PointerState | null): readonly GameEvent[] {
+    const nowMs = this.#clock.nowMs();
+    if (!Number.isFinite(nowMs) || nowMs < this.#lastClockMs) {
+      return [];
+    }
+
+    const elapsedMs = nowMs - this.#lastClockMs;
+    this.#lastClockMs = nowMs;
+
+    const events: GameEvent[] = this.#pending.splice(0, this.#pending.length);
+    const stepMs = this.#simulation.fixedStepMs;
+    const budgetMs = stepMs * this.#simulation.maxStepsPerAdvance;
+    this.#accumulatorMs += Math.min(elapsedMs, budgetMs);
+
+    let steps = 0;
+    while (this.#accumulatorMs >= stepMs && steps < this.#simulation.maxStepsPerAdvance) {
+      this.#fixedStep(stepMs);
+      this.#accumulatorMs -= stepMs;
+      steps += 1;
+    }
+    events.push(...this.#pending.splice(0, this.#pending.length));
+
+    this.#promote(this.#simulatedMs);
+    if (pointer) {
+      events.push(...this.#collide(pointer));
+    }
+    events.push(...this.#miss());
+    return events;
+  }
+
+  spawnFruit(spec: SpawnFruitSpec): FruitState {
+    const id = spec.id ?? `fruit-${this.#nextId}`;
+    return this.#addFruit(id, spec);
+  }
+
+  fruits(): readonly FruitState[] {
+    return this.#fruits.map((fruit) => copyFruit(fruit.state));
+  }
+
+  score(): number {
+    return this.#score;
+  }
+
+  #fixedStep(stepMs: number): void {
+    this.#simulatedMs += stepMs;
+    this.#promote(this.#simulatedMs);
+    for (const fruit of this.#fruits) {
+      const lifecycle = fruit.state.lifecycle;
+      if (lifecycle === 'active' || lifecycle === 'sliced' || lifecycle === 'missed') {
+        integrateFruitMotion(fruit.state, stepMs, this.#simulation.gravity);
+      }
+    }
+    this.#reap();
+    this.#autoSpawn(stepMs);
+  }
+
+  #promote(nowMs: number): void {
+    for (const fruit of this.#fruits) {
+      if (fruit.state.lifecycle === 'spawned') {
+        fruit.state.lifecycle = 'active';
+        fruit.phaseEnteredAtMs = nowMs;
+      }
+    }
+  }
+
+  /** Queues `fruit-spawned` on the pending list. The caller drains that list once. */
+  #autoSpawn(stepMs: number): void {
+    if (!this.#simulation.autoSpawn) {
+      return;
+    }
+    this.#spawnCreditMs += stepMs;
+    const motion = this.#simulation.fruit;
+    while (this.#spawnCreditMs >= this.#simulation.spawnIntervalMs) {
+      this.#spawnCreditMs -= this.#simulation.spawnIntervalMs;
+      const id = `fruit-${this.#nextId}`;
+      this.#addFruit(id, {
+        position: {
+          x: lerp(motion.spawnXMin, motion.spawnXMax, this.#random.next()),
+          y: motion.spawnY,
+        },
+        velocity: {
+          x: lerp(motion.launchVelocityXMin, motion.launchVelocityXMax, this.#random.next()),
+          y: -lerp(motion.launchSpeedMin, motion.launchSpeedMax, this.#random.next()),
+        },
+        angularVelocity: lerp(
+          motion.angularVelocityMin,
+          motion.angularVelocityMax,
+          this.#random.next(),
+        ),
+      });
+    }
+  }
+
+  #collide(pointer: PointerState): GameEvent[] {
+    if (!canSlash(pointer, this.#slash, this.#simulation.maxSegmentLength)) {
+      return [];
+    }
+
+    const events: GameEvent[] = [];
+    for (const fruit of this.#fruits) {
+      if (fruit.state.lifecycle !== 'active') {
+        continue;
+      }
+      const hit = hitFruit(pointer, fruit.state, this.#slash, this.#simulation.tangentTolerance);
+      if (!hit) {
+        continue;
+      }
+      fruit.state.lifecycle = 'sliced';
+      fruit.phaseEnteredAtMs = this.#simulatedMs;
+      this.#score += this.#simulation.pointsPerSlice;
+      events.push({ type: 'fruit-sliced', payload: hit });
+    }
+    return events;
+  }
+
+  #miss(): GameEvent[] {
+    const events: GameEvent[] = [];
+    for (const fruit of this.#fruits) {
+      if (fruit.state.lifecycle !== 'active') {
+        continue;
+      }
+      if (!Number.isFinite(fruit.state.position.y)) {
+        continue;
+      }
+      if (fruit.state.position.y > this.#simulation.missBelowY) {
+        fruit.state.lifecycle = 'missed';
+        fruit.phaseEnteredAtMs = this.#simulatedMs;
+        events.push({ type: 'fruit-missed', fruitId: fruit.state.id });
+      }
+    }
+    return events;
+  }
+
+  #reap(): void {
+    const keep: LiveFruit[] = [];
+    for (const fruit of this.#fruits) {
+      const lifecycle = fruit.state.lifecycle;
+      const aged =
+        (lifecycle === 'sliced' || lifecycle === 'missed') &&
+        this.#simulatedMs - fruit.phaseEnteredAtMs >= this.#simulation.despawnAfterMs;
+      if (aged) {
+        continue;
+      }
+      keep.push(fruit);
+    }
+    this.#fruits = keep;
+  }
+
+  #addFruit(id: string, spec: SpawnFruitSpec): FruitState {
+    if (id.length === 0) {
+      throw new Error('Fruit id must not be empty');
+    }
+    if (this.#fruits.some((fruit) => fruit.state.id === id)) {
+      throw new Error(`Fruit id already exists: ${id}`);
+    }
+
+    const state: FruitState = {
+      id,
+      type: spec.type ?? this.#simulation.fruit.type,
+      lifecycle: 'spawned',
+      position: copyVec(spec.position),
+      velocity: copyVec(spec.velocity),
+      rotation: spec.rotation ?? 0,
+      angularVelocity: spec.angularVelocity ?? 0,
+      colliderRadius: spec.colliderRadius ?? this.#simulation.fruit.colliderRadius,
+    };
+    if (
+      !isFiniteVec(state.position) ||
+      !isFiniteVec(state.velocity) ||
+      !Number.isFinite(state.rotation) ||
+      !Number.isFinite(state.angularVelocity) ||
+      !Number.isFinite(state.colliderRadius) ||
+      state.colliderRadius < 0
+    ) {
+      throw new Error('Fruit spawn requires finite motion and a non-negative collider radius');
+    }
+
+    this.#nextId += 1;
+    this.#fruits.push({ state, phaseEnteredAtMs: this.#simulatedMs });
+    this.#pending.push({ type: 'fruit-spawned', fruitId: id });
+    return copyFruit(state);
+  }
+}
+
+function canSlash(pointer: PointerState, slash: SlashConfig, maxSegmentLength: number): boolean {
+  // Discontinuous samples, lost tracking, and non-finite pointer data never
+  // reach the swept test. Speed still has to clear the configured minimum.
+  if (!pointer.slashActive || !pointer.continuous || pointer.trackingState !== 'tracked') {
+    return false;
+  }
+  if (!Number.isFinite(pointer.speed) || pointer.speed < slash.minSpeed) {
+    return false;
+  }
+  if (!Number.isFinite(pointer.sourceTimestampMs) || !Number.isFinite(pointer.processedTimestampMs)) {
+    return false;
+  }
+  if (
+    !isFiniteVec(pointer.position) ||
+    !isFiniteVec(pointer.previousPosition) ||
+    !isFiniteVec(pointer.velocity)
+  ) {
+    return false;
+  }
+  const length = Math.hypot(
+    pointer.position.x - pointer.previousPosition.x,
+    pointer.position.y - pointer.previousPosition.y,
+  );
+  return Number.isFinite(length) && length <= maxSegmentLength;
+}
+
+function hitFruit(
+  pointer: PointerState,
+  fruit: FruitState,
+  slash: SlashConfig,
+  tangentTolerance: number,
+): FruitSlicedEvent | null {
+  if (!isFiniteVec(fruit.position) || !Number.isFinite(fruit.colliderRadius) || fruit.colliderRadius < 0) {
+    return null;
+  }
+  const swept = sweptSegmentCircle(
+    pointer.previousPosition,
+    pointer.position,
+    fruit.position,
+    fruit.colliderRadius + slash.pointerRadius,
+    tangentTolerance,
+  );
+  if (!swept.intersects) {
+    return null;
+  }
+  return {
+    fruitId: fruit.id,
+    timestampMs: pointer.sourceTimestampMs,
+    hitPoint: swept.closestPoint,
+    slashDirection: slashDirection(pointer),
+    slashSpeed: pointer.speed,
+  };
+}
+
+function slashDirection(pointer: PointerState): NormalizedGameplayVec2 {
+  return (
+    unit(pointer.position.x - pointer.previousPosition.x, pointer.position.y - pointer.previousPosition.y) ??
+    unit(pointer.velocity.x, pointer.velocity.y) ?? { x: 0, y: 0 }
+  );
+}
+
+function unit(x: number, y: number): NormalizedGameplayVec2 | null {
+  const length = Math.hypot(x, y);
+  if (!(length > 0)) {
+    return null;
+  }
+  return { x: x / length, y: y / length };
+}
+
+function lerp(min: number, max: number, t: number): number {
+  return min + (max - min) * t;
+}
+
+function copyFruit(state: FruitState): FruitState {
+  return {
+    ...state,
+    position: copyVec(state.position),
+    velocity: copyVec(state.velocity),
+  };
+}
+
+function assertSimulation(simulation: SimulationConfig, slash: SlashConfig): void {
+  assertPositive('fixedStepMs', simulation.fixedStepMs);
+  if (!Number.isInteger(simulation.maxStepsPerAdvance) || simulation.maxStepsPerAdvance < 1) {
+    throw new Error('maxStepsPerAdvance must be an integer >= 1');
+  }
+  assertFiniteNumber('gravity', simulation.gravity);
+  assertFiniteNumber('missBelowY', simulation.missBelowY);
+  if (!Number.isFinite(simulation.despawnAfterMs) || simulation.despawnAfterMs < 0) {
+    throw new Error('despawnAfterMs must be a finite number >= 0');
+  }
+  assertPositive('spawnIntervalMs', simulation.spawnIntervalMs);
+  assertFiniteNumber('pointsPerSlice', simulation.pointsPerSlice);
+  assertFiniteNumber('tangentTolerance', simulation.tangentTolerance);
+  if (!Number.isFinite(simulation.maxSegmentLength) || simulation.maxSegmentLength < 0) {
+    throw new Error('maxSegmentLength must be a finite number >= 0');
+  }
+  if (!Number.isFinite(simulation.fruit.colliderRadius) || simulation.fruit.colliderRadius < 0) {
+    throw new Error('fruit.colliderRadius must be a finite number >= 0');
+  }
+  assertFiniteNumber('slash.minSpeed', slash.minSpeed);
+  if (!Number.isFinite(slash.pointerRadius) || slash.pointerRadius < 0) {
+    throw new Error('slash.pointerRadius must be a finite number >= 0');
+  }
+}
+
+function assertFiniteNumber(name: string, value: number): void {
+  if (!Number.isFinite(value)) {
+    throw new Error(`${name} must be finite`);
+  }
+}
+
+function assertPositive(name: string, value: number): void {
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error(`${name} must be a finite number > 0`);
+  }
+}
