@@ -16,6 +16,16 @@ import type { GameDebugCounters, SlashRejectReason } from './debug-counters';
 import { integrateFruitMotion } from './kinematics';
 import { copyVec, isFiniteVec } from './vec';
 
+/**
+ * Lowest gameplay y one spawn reached while it was simulated.
+ * +y is down, so a smaller `apexY` is higher on screen. The value is the
+ * running minimum until the fruit falls, then it stays at that peak.
+ */
+export interface SpawnApexRecord {
+  fruitId: string;
+  apexY: number;
+}
+
 /** Fields for one fruit. Omitted motion fields use the simulation config. */
 export interface SpawnFruitSpec {
   id?: string;
@@ -38,11 +48,17 @@ export interface GameSimulation {
   score(): number;
   /** Snapshot of local diagnostics. Mutating it does not change the simulation. */
   debugCounters(): GameDebugCounters;
+  /**
+   * One row per accepted spawn, in spawn order. Mutating the copy does not
+   * change the simulation. Rows remain after the fruit leaves the world.
+   */
+  spawnApexes(): readonly SpawnApexRecord[];
 }
 
 interface LiveFruit {
   state: FruitState;
   phaseEnteredAtMs: number;
+  apex: SpawnApexRecord;
 }
 
 interface SimulationDeps {
@@ -76,6 +92,7 @@ class Simulation implements GameSimulation {
   #accumulatorMs = 0;
   #spawnCreditMs = 0;
   #counters: GameDebugCounters = createDebugCounters();
+  #spawnApexes: SpawnApexRecord[] = [];
 
   constructor(deps: SimulationDeps) {
     const startMs = deps.clock.nowMs();
@@ -144,6 +161,10 @@ class Simulation implements GameSimulation {
     return copyDebugCounters(this.#counters);
   }
 
+  spawnApexes(): readonly SpawnApexRecord[] {
+    return this.#spawnApexes.map((record) => ({ fruitId: record.fruitId, apexY: record.apexY }));
+  }
+
   #fixedStep(stepMs: number): void {
     this.#simulatedMs += stepMs;
     this.#promote(this.#simulatedMs);
@@ -151,6 +172,10 @@ class Simulation implements GameSimulation {
       const lifecycle = fruit.state.lifecycle;
       if (lifecycle === 'active' || lifecycle === 'sliced' || lifecycle === 'missed') {
         integrateFruitMotion(fruit.state, stepMs, this.#simulation.gravity);
+        const y = fruit.state.position.y;
+        if (y < fruit.apex.apexY) {
+          fruit.apex.apexY = y;
+        }
       }
     }
     this.#reap();
@@ -301,8 +326,11 @@ class Simulation implements GameSimulation {
       throw new Error('Fruit spawn requires finite motion and a non-negative collider radius');
     }
 
+    const apex: SpawnApexRecord = { fruitId: id, apexY: state.position.y };
     this.#nextId += 1;
-    this.#fruits.push({ state, phaseEnteredAtMs: this.#simulatedMs });
+    this.#counters.fruitsSpawned += 1;
+    this.#spawnApexes.push(apex);
+    this.#fruits.push({ state, phaseEnteredAtMs: this.#simulatedMs, apex });
     this.#pending.push({ type: 'fruit-spawned', fruitId: id });
     return copyFruit(state);
   }

@@ -10,7 +10,7 @@ import { defaultGameConfig, defaultSimulationConfig } from './config';
 import type { SimulationConfig } from './config';
 import type { GameDebugCounters } from './debug-counters';
 import { createGameSimulation } from './simulation';
-import type { SpawnFruitSpec } from './simulation';
+import type { SpawnApexRecord, SpawnFruitSpec } from './simulation';
 
 /**
  * Round the renderer and replay fixtures drive.
@@ -29,6 +29,11 @@ export interface PlayableSession {
   /** Place a known target. Turn `simulation.autoSpawn` off when positions must be exact. */
   spawnFruit(spec: SpawnFruitSpec): FruitState;
   debugCounters(): GameDebugCounters;
+  /**
+   * Apex y for every accepted spawn, in spawn order. +y is down.
+   * The row stays after the fruit is removed so a round report can read it.
+   */
+  spawnApexes(): readonly SpawnApexRecord[];
 }
 
 export interface PlayableSessionDeps {
@@ -83,6 +88,9 @@ export function createPlayableSession(deps: PlayableSessionDeps): PlayableSessio
     },
     debugCounters(): GameDebugCounters {
       return simulation.debugCounters();
+    },
+    spawnApexes(): readonly SpawnApexRecord[] {
+      return simulation.spawnApexes();
     },
   };
 }

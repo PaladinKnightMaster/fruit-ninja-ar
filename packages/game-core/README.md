@@ -24,6 +24,7 @@ interface GameDebugCounters {
   slashSegmentsConsidered: number;
   slashSegmentsRejected: Record<SlashRejectReason, number>;
   discontinuities: number;
+  fruitsSpawned: number;
   fruitsSliced: number;
   fruitsMissed: number;
   duplicateHitAttemptsPrevented: number;
@@ -41,6 +42,8 @@ type SlashRejectReason =
 Each non-null pointer sample that reaches collision counts as one considered segment. A rejected segment increments exactly one reason, in this order: non-finite, discontinuous, tracking not tracked, slash inactive, below `SlashConfig.minSpeed`, then longer than `maxSegmentLength`. `discontinuities` also increments when `continuous === false`, including when the recorded reason is `non-finite`. A null sample is not a segment.
 
 `duplicateHitAttemptsPrevented` increments when a segment that passed those checks would hit a fruit that is already `sliced`. That fruit does not emit another slice event.
+
+`fruitsSpawned` increments once for each accepted manual or automatic spawn. A rejected spawn, including a duplicate id, does not increment it. `PlayableSession.spawnApexes()` returns one `{ fruitId, apexY }` per accepted spawn, in spawn order, including fruit that have already left the world. `apexY` is the lowest gameplay y reached while that fruit was simulated. Gameplay +y is down, so a smaller value is higher on screen. The row is a copy; changing it does not change the session.
 
 ## Hot-path measurement
 
