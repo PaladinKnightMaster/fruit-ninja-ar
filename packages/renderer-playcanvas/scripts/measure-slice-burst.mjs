@@ -4,7 +4,7 @@
  *
  *   pnpm measure:visual
  */
-/* global process, Buffer, fetch, setTimeout, window, document, requestAnimationFrame */
+/* global process, Buffer, URL, console, fetch, setTimeout, window, document, requestAnimationFrame, HTMLCanvasElement */
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { arch, cpus, platform, release, totalmem } from 'node:os';

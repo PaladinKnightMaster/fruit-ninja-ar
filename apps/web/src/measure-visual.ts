@@ -158,9 +158,9 @@ function readGraphics(canvas: HTMLCanvasElement): SliceBurstMeasureSuccess['grap
     stencil: true,
     antialias: false,
     powerPreference: 'high-performance',
-    xrCompatible: false,
   };
-  const created = canvas.getContext('webgl2', attributes) ?? canvas.getContext('webgl2');
+  const created =
+    canvas.getContext('webgl2', Object.assign(attributes, { xrCompatible: false })) ?? canvas.getContext('webgl2');
   if (!(created instanceof WebGL2RenderingContext)) {
     return { backend: 'unavailable', version: '', renderer: '', vendor: '' };
   }
