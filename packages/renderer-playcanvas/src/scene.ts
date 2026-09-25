@@ -77,7 +77,9 @@ export interface MinimalMouseScene {
 
 /**
  * Full-screen WebGL2 scene: one pooled target, a pointer marker, and a sliced pair.
+ * Mouse and camera samples share that pointer marker.
  * Hit tests stay in game-core. A visual failure does not call `step` again.
+ * The live camera is not a texture in this scene.
  */
 export async function createMinimalMouseScene(
   canvas: HTMLCanvasElement,

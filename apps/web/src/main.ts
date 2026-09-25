@@ -12,6 +12,8 @@ import { createFreshPointerGate, createMinimalMouseScene } from '@camera-slice/r
 import type { MinimalMouseScene } from '@camera-slice/renderer-playcanvas';
 import { VisionAdapterError, createIndexTipVision, visionErrorMessage } from '@camera-slice/vision-mediapipe';
 import type { IndexTipVision } from '@camera-slice/vision-mediapipe';
+import { mountCameraPreview } from './camera-preview';
+import type { CameraPreviewControl } from './camera-preview';
 import { mountDevelopmentDebug } from './debug-panel';
 import type { DebugPanel } from './debug-panel';
 import { createMovingTargetSpawner } from './moving-target';
@@ -63,6 +65,11 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement): Promise<void> {
     let camera: CameraPointerProvider | null = null;
     let vision: IndexTipVision | null = null;
     let useCamera = false;
+    const cameraPreview: CameraPreviewControl | null = import.meta.env.DEV
+      ? mountCameraPreview(document.body, (enabled) => {
+          camera?.setDebugPreview(enabled);
+        })
+      : null;
 
     activeScene.start(() => {
       if (simulation.fruits().length === 0) {
@@ -86,10 +93,11 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement): Promise<void> {
     });
 
     cameraControls.button.addEventListener('click', () => {
-      void enableCamera(cameraControls, (nextCamera, nextVision) => {
+      void enableCamera(cameraControls, cameraPreview?.enabled() ?? false, (nextCamera, nextVision) => {
         camera = nextCamera;
         vision = nextVision;
         useCamera = true;
+        nextCamera.setDebugPreview(cameraPreview?.enabled() ?? false);
       });
     });
 
@@ -120,8 +128,10 @@ interface CameraControls {
 }
 
 /**
- * Start Camera is the explicit permission gesture. The live video stays hidden.
- * After the camera provider starts, it replaces the mouse as the game pointer.
+ * Start Camera is the explicit permission gesture.
+ * The live video stays hidden unless the developer preview flag is on.
+ * That flag shows the camera element. It is not drawn into the game scene.
+ * After the camera provider starts, it moves the same pointer marker as the mouse.
  */
 function mountStartCamera(): CameraControls {
   const button = document.createElement('button');
@@ -139,6 +149,7 @@ function mountStartCamera(): CameraControls {
 
 async function enableCamera(
   controls: CameraControls,
+  debugPreview: boolean,
   onReady: (camera: CameraPointerProvider, vision: IndexTipVision) => void,
 ): Promise<void> {
   controls.button.disabled = true;
@@ -149,7 +160,7 @@ async function enableCamera(
   const camera = createCameraPointerProvider({
     tracking: defaultGameConfig.tracking,
     minSpeed: defaultGameConfig.slash.minSpeed,
-    debugPreview: false,
+    debugPreview,
     prepare: () => vision.start(),
     analyze: (video, sourceTimestampMs) => vision.analyze(video, sourceTimestampMs),
     onError: (error) => {
