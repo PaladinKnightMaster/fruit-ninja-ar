@@ -2,24 +2,34 @@ import type { FruitState, GameEvent, PointerState } from '@camera-slice/contract
 import type { GameDebugCounters } from '@camera-slice/game-core';
 import { createCameraCapture } from '@camera-slice/input-camera';
 import type { CameraCapture } from '@camera-slice/input-camera';
-import { createMinimalMouseScene } from '@camera-slice/renderer-playcanvas';
+import { createMinimalMouseScene, fruitPoolSize, hitFeedbackPoolSize } from '@camera-slice/renderer-playcanvas';
 import type { SceneFrame, SceneUpdateRecord } from '@camera-slice/renderer-playcanvas';
 import { mountDevelopmentDebug } from './debug-panel';
 import type { DebugFrame } from './debug-panel';
 
 /**
  * Dev-only page for `pnpm measure:visual`. Not the product shell and not a
- * production bundle entry. It presents one pooled target, then that target's
- * two slice halves, with the debug canvas on. The fruit-sliced event is a
- * prepared presentation input. This page does not run collision.
+ * production bundle entry. It presents every fruit slot, then a split pair
+ * for each of those fruit, with the debug canvas on. The fruit-sliced events
+ * are prepared presentation input. This page does not run collision.
  */
 const measuredFrames = 240;
+
+/**
+ * Eight slots, matching `fruitPoolSize`. Four columns and two rows keep a
+ * radius-0.08 fruit and its vertical split on screen at 1280×720. The
+ * spacing is presentation layout for this page, not a collider.
+ */
+const burstColumns = 4;
+const burstColumnX = [0.16, 0.38, 0.62, 0.84] as const;
+const burstRowY = [0.25, 0.75] as const;
+const burstRadius = 0.08;
 
 const pointer: PointerState = {
   sourceTimestampMs: 32,
   processedTimestampMs: 32,
-  position: { x: 0.85, y: 0.5 },
-  previousPosition: { x: 0.15, y: 0.5 },
+  position: { x: 0.92, y: 0.25 },
+  previousPosition: { x: 0.08, y: 0.25 },
   velocity: { x: 0.02, y: 0 },
   speed: 0.02,
   confidence: 1,
@@ -28,43 +38,53 @@ const pointer: PointerState = {
   slashActive: true,
 };
 
-const activeFruit: FruitState = {
-  id: 'pooled-target',
-  type: 'target',
-  lifecycle: 'active',
-  position: { x: 0.5, y: 0.5 },
-  velocity: { x: 0, y: 0 },
-  rotation: 0,
-  angularVelocity: 0,
-  colliderRadius: 0.08,
-};
+function burstFruit(index: number, lifecycle: FruitState['lifecycle']): FruitState {
+  const column = index % burstColumns;
+  const row = Math.floor(index / burstColumns);
+  return {
+    id: `burst-${index}`,
+    type: 'target',
+    lifecycle,
+    position: {
+      x: burstColumnX[column] ?? 0.5,
+      y: burstRowY[row] ?? 0.5,
+    },
+    velocity: { x: 0, y: 0 },
+    rotation: 0,
+    angularVelocity: 0,
+    colliderRadius: burstRadius,
+  };
+}
 
-const slicedFruit: FruitState = {
-  ...activeFruit,
-  lifecycle: 'sliced',
-};
+const activeFruits: FruitState[] = Array.from({ length: fruitPoolSize }, (_, index) => burstFruit(index, 'active'));
 
-const sliceEvent: GameEvent = {
+const slicedFruits: FruitState[] = activeFruits.map((fruit) => ({ ...fruit, lifecycle: 'sliced' }));
+
+const sliceEvents: GameEvent[] = activeFruits.map((fruit) => ({
   type: 'fruit-sliced',
   payload: {
-    fruitId: 'pooled-target',
+    fruitId: fruit.id,
     timestampMs: 32,
-    hitPoint: { x: 0.5, y: 0.5 },
+    hitPoint: { x: fruit.position.x, y: fruit.position.y },
     slashDirection: { x: 1, y: 0 },
     slashSpeed: 0.02,
   },
-};
+}));
 
 const wholeFrame: SceneFrame = {
-  fruits: [activeFruit],
+  activeFruits,
   pointer,
   events: [],
+  // Later than any split started at the slice timestamp, so the whole frame
+  // shows the fruit and not leftover feedback.
+  nowMs: 10_000,
 };
 
 const slicedFrame: SceneFrame = {
-  fruits: [slicedFruit],
+  activeFruits: [],
   pointer,
-  events: [sliceEvent],
+  events: sliceEvents,
+  nowMs: 32,
 };
 
 const counters = {
@@ -78,7 +98,7 @@ const counters = {
     'segment-too-long': 0,
   },
   discontinuities: 0,
-  fruitsSliced: 1,
+  fruitsSliced: fruitPoolSize,
   fruitsMissed: 0,
   duplicateHitAttemptsPrevented: 0,
 } satisfies GameDebugCounters;
@@ -86,7 +106,7 @@ const counters = {
 const wholeDebug: DebugFrame = {
   counters,
   pointer,
-  fruits: [activeFruit],
+  fruits: activeFruits,
   vision: null,
   quality: null,
 };
@@ -94,7 +114,7 @@ const wholeDebug: DebugFrame = {
 const slicedDebug: DebugFrame = {
   counters,
   pointer,
-  fruits: [slicedFruit],
+  fruits: slicedFruits,
   vision: null,
   quality: null,
 };
@@ -120,8 +140,10 @@ interface SliceBurstMeasureSuccess {
     canvasHeight: number;
     devicePixelRatio: number;
   };
-  wholeTargetFrames: number;
-  slicedHalfFrames: number;
+  burstFruit: number;
+  burstSplits: number;
+  wholeFruitFrames: number;
+  splitPairFrames: number;
   pointerFrames: number;
   debugCanvasInk: number;
   debugCanvasHidden: boolean;
@@ -154,10 +176,10 @@ declare global {
 }
 
 function phaseOf(record: SceneUpdateRecord): BurstPhase {
-  if (record.targetEnabled && !record.sliceHalfAEnabled && !record.sliceHalfBEnabled) {
+  if (record.fruitShown === fruitPoolSize && record.splitPairsShown === 0) {
     return 'whole';
   }
-  if (!record.targetEnabled && record.sliceHalfAEnabled && record.sliceHalfBEnabled) {
+  if (record.fruitShown === 0 && record.splitPairsShown === fruitPoolSize) {
     return 'sliced';
   }
   return 'other';
@@ -234,8 +256,8 @@ async function run(): Promise<void> {
   let armed = false;
   let recorded = 0;
   let captureThisFrame = false;
-  let wholeTargetFrames = 0;
-  let slicedHalfFrames = 0;
+  let wholeFruitFrames = 0;
+  let splitPairFrames = 0;
   let pointerFrames = 0;
   let previewHiddenFrames = 0;
   let previewShownFrames = 0;
@@ -290,9 +312,9 @@ async function run(): Promise<void> {
       updateMs.push(record.updateMs);
       frameMs.push(record.frameMs);
       if (phase === 'whole') {
-        wholeTargetFrames += 1;
+        wholeFruitFrames += 1;
       } else if (phase === 'sliced') {
-        slicedHalfFrames += 1;
+        splitPairFrames += 1;
       }
       if (record.pointerEnabled) {
         pointerFrames += 1;
@@ -325,8 +347,8 @@ async function run(): Promise<void> {
             canvas,
             visual,
             debugStartedOff,
-            wholeTargetFrames,
-            slicedHalfFrames,
+            wholeFruitFrames,
+            splitPairFrames,
             pointerFrames,
             previewDefaultHidden,
             previewHiddenFrames,
@@ -408,8 +430,8 @@ function publish(input: {
   canvas: HTMLCanvasElement;
   visual: HTMLCanvasElement;
   debugStartedOff: boolean;
-  wholeTargetFrames: number;
-  slicedHalfFrames: number;
+  wholeFruitFrames: number;
+  splitPairFrames: number;
   pointerFrames: number;
   previewDefaultHidden: boolean;
   previewHiddenFrames: number;
@@ -426,8 +448,8 @@ function publish(input: {
   const reason = failureReason({
     debugStartedOff: input.debugStartedOff,
     graphics: input.graphics,
-    wholeTargetFrames: input.wholeTargetFrames,
-    slicedHalfFrames: input.slicedHalfFrames,
+    wholeFruitFrames: input.wholeFruitFrames,
+    splitPairFrames: input.splitPairFrames,
     pointerFrames: input.pointerFrames,
     canvasSamples: input.canvasMs.length,
     updateSamples: input.updateMs.length,
@@ -460,8 +482,10 @@ function publish(input: {
       canvasHeight: input.canvas.height,
       devicePixelRatio: window.devicePixelRatio || 1,
     },
-    wholeTargetFrames: input.wholeTargetFrames,
-    slicedHalfFrames: input.slicedHalfFrames,
+    burstFruit: fruitPoolSize,
+    burstSplits: fruitPoolSize,
+    wholeFruitFrames: input.wholeFruitFrames,
+    splitPairFrames: input.splitPairFrames,
     pointerFrames: input.pointerFrames,
     debugCanvasInk: debugCanvasInkCount,
     debugCanvasHidden: input.visual.hidden,
@@ -481,8 +505,8 @@ function publish(input: {
 function failureReason(input: {
   debugStartedOff: boolean;
   graphics: SliceBurstMeasureSuccess['graphics'];
-  wholeTargetFrames: number;
-  slicedHalfFrames: number;
+  wholeFruitFrames: number;
+  splitPairFrames: number;
   pointerFrames: number;
   canvasSamples: number;
   updateSamples: number;
@@ -503,8 +527,14 @@ function failureReason(input: {
   if (input.graphics.backend !== 'WebGL2') {
     return `graphics backend ${input.graphics.backend}`;
   }
-  if (input.wholeTargetFrames !== input.half || input.slicedHalfFrames !== input.half) {
-    return `presentation counts whole=${input.wholeTargetFrames} sliced=${input.slicedHalfFrames}`;
+  if (hitFeedbackPoolSize < fruitPoolSize) {
+    return `hit feedback pool ${hitFeedbackPoolSize} is smaller than the fruit pool ${fruitPoolSize}`;
+  }
+  if (fruitPoolSize !== burstColumns * burstRowY.length) {
+    return `burst layout is ${burstColumns * burstRowY.length} fruit, pool is ${fruitPoolSize}`;
+  }
+  if (input.wholeFruitFrames !== input.half || input.splitPairFrames !== input.half) {
+    return `presentation counts whole=${input.wholeFruitFrames} splits=${input.splitPairFrames}`;
   }
   if (input.pointerFrames !== measuredFrames) {
     return `pointer frames ${input.pointerFrames}`;

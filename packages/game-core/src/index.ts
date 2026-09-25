@@ -12,3 +12,5 @@ export { slashRejectReasons } from './debug-counters';
 export type { GameDebugCounters, SlashRejectCounts, SlashRejectReason } from './debug-counters';
 export { createGameSimulation } from './simulation';
 export type { GameSimulation, SpawnFruitSpec } from './simulation';
+export { createPlayableSession } from './session';
+export type { PlayableSession, PlayableSessionDeps } from './session';

@@ -1,9 +1,8 @@
 import type { GameClock } from '@camera-slice/contracts';
 import {
   SeededRandomSource,
-  createGameSimulation,
+  createPlayableSession,
   defaultGameConfig,
-  defaultSimulationConfig,
 } from '@camera-slice/game-core';
 import { cameraErrorMessage, createCameraPointerProvider } from '@camera-slice/input-camera';
 import type { CameraPointerProvider } from '@camera-slice/input-camera';
@@ -23,9 +22,9 @@ import {
 import type { CameraPointerSelection } from './camera-session';
 import { mountDevelopmentDebug } from './debug-panel';
 import type { DebugPanel } from './debug-panel';
-import { createMovingTargetSpawner } from './moving-target';
+import { advancePlayableFrame } from './playable-frame';
 
-/** Repeatable session seed. Manual spawn does not draw from it. */
+/** Repeatable session seed. The playable session draws its spawns from it. */
 const sessionSeed = 1;
 
 const browserClock: GameClock = {
@@ -55,13 +54,11 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement): Promise<void> {
   });
 
   try {
-    const simulation = createGameSimulation({
+    const session = createPlayableSession({
       clock: browserClock,
       random: new SeededRandomSource(sessionSeed),
       config: defaultGameConfig,
-      simulation: defaultSimulationConfig,
     });
-    const spawnMovingTarget = createMovingTargetSpawner(simulation);
     const samples = createFreshPointerGate();
 
     scene = await createMinimalMouseScene(gameCanvas);
@@ -69,6 +66,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement): Promise<void> {
     const activeScene = scene;
     const debug: DebugPanel | null = import.meta.env.DEV ? mountDevelopmentDebug(document.body) : null;
     const cameraControls = mountStartCamera();
+    const scoreboard = mountScoreboard();
     let camera: CameraPointerProvider | null = null;
     let vision: IndexTipVision | null = null;
     const selection: CameraPointerSelection = { useCamera: false };
@@ -79,18 +77,15 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement): Promise<void> {
       : null;
 
     activeScene.start(() => {
-      if (simulation.fruits().length === 0) {
-        spawnMovingTarget();
-      }
       const latest = selectPointer(selection.useCamera, camera?.getLatest() ?? null, provider.getLatest());
-      const events = simulation.update(samples.push(latest));
-      const fruits = simulation.fruits();
+      const advanced = advancePlayableFrame(session, samples.push(latest), browserClock.nowMs());
+      scoreboard.show(advanced.score);
       if (debug?.visible()) {
         const counts = selection.useCamera ? camera?.frameCounts() : undefined;
         debug.paint({
-          counters: simulation.debugCounters(),
+          counters: session.debugCounters(),
           pointer: latest,
-          fruits,
+          fruits: session.fruits(),
           vision: counts
             ? {
                 framesSubmitted: counts.submitted,
@@ -102,11 +97,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement): Promise<void> {
             selection.useCamera && camera ? camera.inputQuality() : provider.inputQuality(),
         });
       }
-      return {
-        fruits,
-        pointer: latest,
-        events,
-      };
+      return advanced.frame;
     });
 
     cameraControls.button.addEventListener('click', () => {
@@ -133,6 +124,28 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement): Promise<void> {
     void provider.stop();
     showStartError(error);
   }
+}
+
+/**
+ * Session score. The number changes only when `createPlayableSession` folds
+ * a `fruit-sliced` event. Pointer events pass through to the canvas.
+ */
+function mountScoreboard(): { show(score: number): void } {
+  const node = document.createElement('p');
+  node.id = 'score';
+  node.setAttribute('aria-label', 'Score');
+  node.textContent = '0';
+  document.body.append(node);
+  let shown = 0;
+  return {
+    show(score: number): void {
+      if (!Number.isFinite(score) || score === shown) {
+        return;
+      }
+      shown = score;
+      node.textContent = String(score);
+    },
+  };
 }
 
 function showStartError(error: unknown): void {

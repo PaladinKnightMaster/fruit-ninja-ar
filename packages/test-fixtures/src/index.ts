@@ -10,6 +10,11 @@ export {
   phase2ReplayFixtures,
   toPhase2ReplayProviderFixture,
 } from './phase-2-fixtures';
+export {
+  issrReplayFixture,
+  issrReplaySession,
+  toIssrReplayProviderFixture,
+} from './phase-3-issr-fixtures';
 export type {
   FixtureFruit,
   ReplayProviderFixture,
@@ -24,3 +29,4 @@ export type {
   Phase2ReplayFixture,
   Phase2ReplayProviderFixture,
 } from './phase-2-fixtures';
+export type { IssrAttempt, IssrReplayFixture } from './phase-3-issr-fixtures';

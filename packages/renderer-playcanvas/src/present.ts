@@ -7,15 +7,27 @@ import type {
 import { isFiniteVec } from './gameplay-space';
 
 /**
- * One pooled target slot. `sliced` is taken from game-core lifecycle or a
- * `fruit-sliced` event. Pointer geometry never selects this appearance.
+ * One pooled fruit slot. Only fruit still in the active set are drawn.
+ * A missed or sliced fruit is absent from that set, so its slot clears.
+ * Pointer geometry never selects this appearance.
  */
-export interface TargetVisual {
-  fruitId: string | null;
-  appearance: 'hidden' | 'whole' | 'sliced';
-  position: NormalizedGameplayVec2 | null;
+export interface ActiveFruitVisual {
+  fruitId: string;
+  position: NormalizedGameplayVec2;
   colliderRadius: number;
-  slashDirection: NormalizedGameplayVec2 | null;
+}
+
+/**
+ * One pooled split. It exists only because a `fruit-sliced` event arrived.
+ * The position is the event hit point. This visual is not a collision test.
+ */
+export interface HitFeedbackVisual {
+  fruitId: string;
+  position: NormalizedGameplayVec2;
+  slashDirection: NormalizedGameplayVec2;
+  colliderRadius: number;
+  /** Presentation clock time when this split hides, in milliseconds. */
+  hideAtMs: number;
 }
 
 export interface PointerVisual {
@@ -23,44 +35,136 @@ export interface PointerVisual {
   position: NormalizedGameplayVec2 | null;
 }
 
-export const hiddenTargetVisual: TargetVisual = Object.freeze({
-  fruitId: null,
-  appearance: 'hidden',
-  position: null,
-  colliderRadius: 0,
-  slashDirection: null,
-});
-
 const hiddenPointerVisual: PointerVisual = Object.freeze({
   visible: false,
   position: null,
 });
 
 /**
- * Present the first fruit in the simulation snapshot.
- * The minimal scene has one pooled slot, so later fruit are not given entities.
+ * Assign active fruit to a fixed pool.
+ * Fruit that leave the set, including missed fruit, lose their slot.
+ * Slots already showing a fruit stay with that id so a full pool does not
+ * swap them out. Fruit beyond `poolSize` are not returned.
  */
-export function presentTarget(
-  previous: TargetVisual,
-  fruits: readonly FruitState[],
-  events: readonly GameEvent[],
-): TargetVisual {
-  const fruit = fruits[0];
-  if (!isPresentable(fruit)) {
-    return hiddenTargetVisual;
+export function presentActiveFruits(
+  previous: readonly ActiveFruitVisual[],
+  activeFruits: readonly FruitState[],
+  poolSize: number,
+): ActiveFruitVisual[] {
+  if (!(poolSize > 0)) {
+    return [];
+  }
+  const drawable = drawableActive(activeFruits);
+  const next: ActiveFruitVisual[] = [];
+  const used = new Set<string>();
+
+  for (const slot of previous) {
+    if (next.length >= poolSize) {
+      break;
+    }
+    const fruit = findFruit(drawable, slot.fruitId);
+    if (!fruit || used.has(fruit.id)) {
+      continue;
+    }
+    used.add(fruit.id);
+    next.push(visualFrom(fruit));
   }
 
-  const fromEvent = slashDirectionFor(events, fruit.id);
-  const carried = previous.fruitId === fruit.id ? previous.slashDirection : null;
-  const sliced = fruit.lifecycle === 'sliced' || fromEvent !== null;
+  for (const fruit of drawable) {
+    if (next.length >= poolSize) {
+      break;
+    }
+    if (used.has(fruit.id)) {
+      continue;
+    }
+    used.add(fruit.id);
+    next.push(visualFrom(fruit));
+  }
 
-  return {
-    fruitId: fruit.id,
-    appearance: sliced ? 'sliced' : 'whole',
-    position: { x: fruit.position.x, y: fruit.position.y },
-    colliderRadius: fruit.colliderRadius,
-    slashDirection: fromEvent ?? carried,
-  };
+  return next;
+}
+
+/**
+ * Radius for a split. Prefers the fruit's last drawn size, then the fallback.
+ * The fallback is a presentation size, not a collider.
+ */
+export function colliderRadiusFor(
+  fruitId: string,
+  current: readonly ActiveFruitVisual[],
+  previous: readonly ActiveFruitVisual[],
+  fallback: number,
+): number {
+  const currentRadius = radiusOf(current, fruitId);
+  if (currentRadius !== null) {
+    return currentRadius;
+  }
+  const previousRadius = radiusOf(previous, fruitId);
+  if (previousRadius !== null) {
+    return previousRadius;
+  }
+  return fallback;
+}
+
+/**
+ * Show a split for each new `fruit-sliced` event and keep it until `hideAtMs`.
+ * `fruit-missed` and any other event do not create feedback.
+ * A repeated id does not take a second slot. The pointer is not an input.
+ */
+export function presentHitFeedback(
+  previous: readonly HitFeedbackVisual[],
+  events: readonly GameEvent[],
+  radiusForFruit: (fruitId: string) => number,
+  nowMs: number,
+  durationMs: number,
+  poolSize: number,
+): HitFeedbackVisual[] {
+  if (!(poolSize > 0) || !Number.isFinite(nowMs)) {
+    return [];
+  }
+
+  const next: HitFeedbackVisual[] = [];
+  const seen = new Set<string>();
+  for (const slot of previous) {
+    if (next.length >= poolSize) {
+      break;
+    }
+    if (!Number.isFinite(slot.hideAtMs) || nowMs >= slot.hideAtMs || seen.has(slot.fruitId)) {
+      continue;
+    }
+    seen.add(slot.fruitId);
+    next.push(slot);
+  }
+
+  if (!Number.isFinite(durationMs) || durationMs < 0) {
+    return next;
+  }
+
+  for (const event of events) {
+    if (next.length >= poolSize) {
+      break;
+    }
+    if (event.type !== 'fruit-sliced') {
+      continue;
+    }
+    const payload = event.payload;
+    if (!isFiniteVec(payload.hitPoint) || seen.has(payload.fruitId)) {
+      continue;
+    }
+    const radius = radiusForFruit(payload.fruitId);
+    if (!Number.isFinite(radius) || radius < 0) {
+      continue;
+    }
+    seen.add(payload.fruitId);
+    next.push({
+      fruitId: payload.fruitId,
+      position: { x: payload.hitPoint.x, y: payload.hitPoint.y },
+      slashDirection: finiteDirection(payload.slashDirection),
+      colliderRadius: radius,
+      hideAtMs: nowMs + durationMs,
+    });
+  }
+
+  return next;
 }
 
 /**
@@ -79,32 +183,58 @@ export function presentPointer(pointer: PointerState | null): PointerVisual {
   };
 }
 
-function isPresentable(fruit: FruitState | undefined): fruit is FruitState {
+function drawableActive(fruits: readonly FruitState[]): FruitState[] {
+  const drawable: FruitState[] = [];
+  const seen = new Set<string>();
+  for (const fruit of fruits) {
+    if (!isDrawableActive(fruit) || seen.has(fruit.id)) {
+      continue;
+    }
+    seen.add(fruit.id);
+    drawable.push(fruit);
+  }
+  return drawable;
+}
+
+function isDrawableActive(fruit: FruitState | undefined): fruit is FruitState {
   return (
     !!fruit &&
-    fruit.lifecycle !== 'despawned' &&
+    (fruit.lifecycle === 'spawned' || fruit.lifecycle === 'active') &&
     isFiniteVec(fruit.position) &&
     Number.isFinite(fruit.colliderRadius) &&
     fruit.colliderRadius >= 0
   );
 }
 
-function slashDirectionFor(
-  events: readonly GameEvent[],
-  fruitId: string,
-): NormalizedGameplayVec2 | null {
-  let direction: NormalizedGameplayVec2 | null = null;
-  for (const event of events) {
-    if (event.type !== 'fruit-sliced' || event.payload.fruitId !== fruitId) {
-      continue;
+function findFruit(fruits: readonly FruitState[], fruitId: string): FruitState | undefined {
+  for (const fruit of fruits) {
+    if (fruit.id === fruitId) {
+      return fruit;
     }
-    if (!isFiniteVec(event.payload.slashDirection)) {
-      continue;
-    }
-    direction = {
-      x: event.payload.slashDirection.x,
-      y: event.payload.slashDirection.y,
-    };
   }
-  return direction;
+  return undefined;
+}
+
+function visualFrom(fruit: FruitState): ActiveFruitVisual {
+  return {
+    fruitId: fruit.id,
+    position: { x: fruit.position.x, y: fruit.position.y },
+    colliderRadius: fruit.colliderRadius,
+  };
+}
+
+function radiusOf(visuals: readonly ActiveFruitVisual[], fruitId: string): number | null {
+  for (const visual of visuals) {
+    if (visual.fruitId === fruitId) {
+      return visual.colliderRadius;
+    }
+  }
+  return null;
+}
+
+function finiteDirection(direction: NormalizedGameplayVec2): NormalizedGameplayVec2 {
+  if (!isFiniteVec(direction) || !(Math.hypot(direction.x, direction.y) > 0)) {
+    return { x: 1, y: 0 };
+  }
+  return { x: direction.x, y: direction.y };
 }
