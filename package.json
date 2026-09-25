@@ -17,6 +17,7 @@
     "measure:hot-path": "vitest run --config vitest.hot-path.config.ts",
     "measure:visual": "node packages/renderer-playcanvas/scripts/measure-slice-burst.mjs",
     "measure:video-frame": "node packages/vision-mediapipe/scripts/measure-video-frame.mjs",
+    "measure:phase4": "node packages/vision-mediapipe/scripts/measure-phase4.mjs",
     "test:e2e": "playwright test",
     "boundaries": "eslint packages apps --max-warnings 0"
   },

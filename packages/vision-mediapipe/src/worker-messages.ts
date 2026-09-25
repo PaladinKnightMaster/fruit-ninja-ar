@@ -16,7 +16,7 @@ export type VisionWorkerRequest =
 
 export type VisionWorkerResponse =
   | { type: 'ready' }
-  | { type: 'observation'; observation: VisionObservation }
+  | { type: 'observation'; observation: VisionObservation; inferenceMs?: number }
   | { type: 'skipped' }
   | { type: 'error'; code: VisionAdapterError['code']; message: string };
 
@@ -74,7 +74,15 @@ export function parseVisionWorkerResponse(data: unknown): VisionWorkerResponse |
     if (!observation) {
       return null;
     }
-    return { type: 'observation', observation };
+    const response: VisionWorkerResponse = { type: 'observation', observation };
+    if (
+      'inferenceMs' in data &&
+      typeof data.inferenceMs === 'number' &&
+      Number.isFinite(data.inferenceMs)
+    ) {
+      return { type: 'observation', observation, inferenceMs: data.inferenceMs };
+    }
+    return response;
   }
   if (
     data.type === 'error' &&

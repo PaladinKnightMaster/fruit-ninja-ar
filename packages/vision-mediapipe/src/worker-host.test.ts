@@ -67,7 +67,8 @@ describe('vision worker host', () => {
     expect(detections).toBe(1);
     expect(posted).toContainEqual({ type: 'ready' });
     expect(posted).toContainEqual({ type: 'skipped' });
-    expect(posted).toContainEqual({
+    const observation = posted.find((message) => message.type === 'observation');
+    expect(observation).toMatchObject({
       type: 'observation',
       observation: {
         sourceTimestampMs: 50,
@@ -76,6 +77,84 @@ describe('vision worker host', () => {
         indexTip: { x: 0.25, y: 0.5 },
       },
     });
+    expect(observation?.type === 'observation' && Number.isFinite(observation.inferenceMs)).toBe(true);
     expect(closed).toBe(2);
+  });
+
+  it('posts an error when the detector cannot be created', async () => {
+    const posted: VisionWorkerResponse[] = [];
+    let listener: ((event: MessageEvent) => void) | null = null;
+    const host: IndexTipWorkerHost = {
+      postMessage(message) {
+        posted.push(message);
+      },
+      addEventListener(_type, next) {
+        listener = next;
+      },
+    };
+    attachIndexTipWorker(host, {
+      createDetector() {
+        return Promise.reject(new Error('wasm missing'));
+      },
+    });
+
+    listener?.({
+      data: { type: 'init', modelAssetPath: 'model', wasmBaseUrl: 'wasm', minConfidence: 0.5 },
+    } as MessageEvent);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(posted).toEqual([
+      {
+        type: 'error',
+        code: 'model-load-failed',
+        message: 'Hand Landmarker could not be loaded. wasm missing',
+      },
+    ]);
+  });
+
+  it('posts an error when detection throws', async () => {
+    const posted: VisionWorkerResponse[] = [];
+    let listener: ((event: MessageEvent) => void) | null = null;
+    const host: IndexTipWorkerHost = {
+      postMessage(message) {
+        posted.push(message);
+      },
+      addEventListener(_type, next) {
+        listener = next;
+      },
+    };
+    attachIndexTipWorker(host, {
+      createDetector() {
+        return Promise.resolve({
+          detect() {
+            throw new Error('bad frame');
+          },
+          close() {},
+        });
+      },
+    });
+
+    listener?.({
+      data: { type: 'init', modelAssetPath: 'model', wasmBaseUrl: 'wasm', minConfidence: 0.5 },
+    } as MessageEvent);
+    await Promise.resolve();
+
+    listener?.({
+      data: {
+        type: 'frame',
+        sourceTimestampMs: 50,
+        bitmap: { close() {} },
+      },
+    } as MessageEvent);
+    await Promise.resolve();
+
+    expect(posted).toContainEqual({ type: 'ready' });
+    expect(posted).toContainEqual({
+      type: 'error',
+      code: 'malformed-result',
+      message: 'Hand Landmarker returned an unusable frame.',
+    });
+    expect(posted.some((message) => message.type === 'observation')).toBe(false);
   });
 });
