@@ -3,9 +3,9 @@
 ## Flow A — First launch
 
 1. Load landing/game shell.
-2. Show short instruction: "Use your index finger to slice."
-3. User selects **Start Camera**.
-4. Request camera permission.
+2. Show two choices. A round starts only after one of them.
+3. **Start camera and move your index finger to slice.** Requests camera permission.
+4. **Drag the cursor to slice.** Starts mouse play without opening the camera.
 5. On grant, initialize camera and hand tracker.
 6. Show tracking status.
 7. When a hand is acquired, show pointer.
@@ -15,12 +15,12 @@
 
 ## Flow B — Permission denied
 
-1. User selects **Start Camera**.
+1. User selects **Start camera and move your index finger to slice.**
 2. Browser denies permission.
 3. App explains that camera access is required for hand control.
 4. Offer:
    - retry camera
-   - use mouse/touch demo mode
+   - **Drag the cursor to slice.**
 5. Do not repeatedly prompt without another explicit user action.
 
 ## Flow C — No hand found

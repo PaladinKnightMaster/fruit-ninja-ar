@@ -1,23 +1,28 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { menuInstruction, resultsSummary } from './shell-flow';
+import { cameraChoiceLabel, mouseChoiceLabel, resultsSummary } from './shell-flow';
 
 describe('shell flow', () => {
-  it('uses one instruction and a results sentence', () => {
-    expect(menuInstruction).toBe('Use your index finger to slice.');
+  it('offers camera and mouse before a round, then a results sentence', () => {
+    expect(cameraChoiceLabel).toBe('Start camera and move your index finger to slice.');
+    expect(mouseChoiceLabel).toBe('Drag the cursor to slice.');
     expect(resultsSummary(0)).toBe('You sliced 0 fruits.');
     expect(resultsSummary(1)).toBe('You sliced 1 fruit.');
     expect(resultsSummary(4)).toBe('You sliced 4 fruits.');
     expect(resultsSummary(Number.NaN)).toBe('You sliced 0 fruits.');
   });
 
-  it('starts from the menu without a debug control', () => {
+  it('starts from the two choices without a debug control in the page', () => {
     const html = readFileSync(fileURLToPath(new URL('../index.html', import.meta.url)), 'utf8');
-    expect(html).toContain('id="start-play"');
+    expect(html).toContain('id="start-camera"');
+    expect(html).toContain('id="start-mouse"');
     expect(html).toContain('id="play-again"');
     expect(html).toContain('id="finish-round"');
-    expect(html).toContain(menuInstruction);
+    expect(html).toContain(cameraChoiceLabel);
+    expect(html).toContain(mouseChoiceLabel);
+    expect(html).not.toContain('Use your index finger to slice.');
+    expect(html).not.toContain('id="start-play"');
     expect(html).not.toContain('id="debug-toggle"');
     expect(html).not.toContain('id="camera-preview-toggle"');
   });

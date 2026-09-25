@@ -121,7 +121,7 @@ describe('camera capture', () => {
     video.callbacks[1]?.(20, { presentationTime: 25 } as VideoFrameCallbackMetadata);
 
     expect(frames).toBe(1);
-    expect(capture.frameCounts()).toEqual({ submitted: 1, skipped: 1 });
+    expect(capture.frameCounts()).toEqual({ submitted: 1, skipped: 1, maxInFlight: 1, inFlight: true });
     release?.();
     await gate;
   });
@@ -223,7 +223,7 @@ describe('camera capture', () => {
     video.callbacks[0]?.(10, { presentationTime: 15 } as VideoFrameCallbackMetadata);
     video.callbacks[1]?.(20, { presentationTime: 25 } as VideoFrameCallbackMetadata);
     expect(seen).toEqual([]);
-    expect(capture.frameCounts()).toEqual({ submitted: 1, skipped: 1 });
+    expect(capture.frameCounts()).toEqual({ submitted: 1, skipped: 1, maxInFlight: 1, inFlight: true });
 
     release?.();
     await gate;

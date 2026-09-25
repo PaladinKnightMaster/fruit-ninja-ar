@@ -1,5 +1,9 @@
 # Documentation Changelog
 
+## 2026-09-25 — Start choices and local debug report
+
+The start screen offers camera and mouse before a round. A development Debug session can download one local JSON report. Production does not record, and the file is not uploaded.
+
 ## 2026-09-24 — Initial baseline
 
 Created the initial development package for the Camera Slice MVP.

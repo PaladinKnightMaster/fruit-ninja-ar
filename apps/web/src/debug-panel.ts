@@ -28,6 +28,8 @@ export interface DebugPanelOptions {
    * It runs only after a paint while the debug control is on.
    */
   recordCanvas?: (record: DebugCanvasRecord) => void;
+  /** Fired after the control changes. The overlay stays a live view. */
+  onVisibleChange?: (visible: boolean) => void;
 }
 
 export interface DebugPanel {
@@ -61,6 +63,7 @@ export function mountDevelopmentDebug(parent: ParentNode, options?: DebugPanelOp
 
   let enabled = debugVisualDefaultEnabled;
   const recordCanvas = options?.recordCanvas;
+  const onVisibleChange = options?.onVisibleChange;
 
   function setEnabled(next: boolean): void {
     enabled = next;
@@ -71,6 +74,7 @@ export function mountDevelopmentDebug(parent: ParentNode, options?: DebugPanelOp
       overlay.textContent = '';
       clearCanvas(visual);
     }
+    onVisibleChange?.(next);
   }
 
   toggle.addEventListener('click', () => {

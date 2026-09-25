@@ -79,3 +79,7 @@ Provide a developer command that exports non-sensitive state:
 - recent state transitions
 
 Do not include camera frames.
+
+## Local session report
+
+With the development Debug control on, the shell records the round in bounded buffers and downloads one JSON file when the player finishes or turns Debug off. The on-screen overlay stays a live view. Aggregates cover the recorded span. The timeline keeps the latest few thousand samples, so a late pointer, a toss that stayed below center, a tracking loss, or a frame-time spike is visible without a screen recording. Production builds do not mount Debug and do not record. The file is not uploaded.

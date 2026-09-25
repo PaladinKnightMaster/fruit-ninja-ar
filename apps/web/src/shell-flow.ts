@@ -1,5 +1,8 @@
-/** The one onboarding sentence. Player-facing, not a developer control. */
-export const menuInstruction = 'Use your index finger to slice.';
+/** Menu choice that asks for the camera, then slices with the index finger. */
+export const cameraChoiceLabel = 'Start camera and move your index finger to slice.';
+
+/** Menu choice that slices with the cursor and does not open the camera. */
+export const mouseChoiceLabel = 'Drag the cursor to slice.';
 
 export type ShellPhase = 'menu' | 'playing' | 'results';
 

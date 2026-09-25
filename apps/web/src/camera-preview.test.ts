@@ -11,6 +11,7 @@ describe('camera preview flag', () => {
     }, () => button);
 
     expect(control.enabled()).toBe(false);
+    expect(button.hidden).toBe(true);
     expect(button.getAttribute('aria-pressed')).toBe('false');
     expect(seen).toEqual([]);
   });
@@ -27,6 +28,25 @@ describe('camera preview flag', () => {
     expect(button.getAttribute('aria-pressed')).toBe('true');
 
     button.click();
+    expect(control.enabled()).toBe(false);
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(seen).toEqual([true, false]);
+  });
+
+  it('stays hidden until Debug is open, and hiding it turns the preview off', () => {
+    const seen: boolean[] = [];
+    const button = fakeButton();
+    const control = mountCameraPreview(fakeParent(), (enabled) => {
+      seen.push(enabled);
+    }, () => button);
+
+    control.setVisible(true);
+    expect(button.hidden).toBe(false);
+    expect(control.enabled()).toBe(false);
+
+    button.click();
+    control.setVisible(false);
+    expect(button.hidden).toBe(true);
     expect(control.enabled()).toBe(false);
     expect(button.getAttribute('aria-pressed')).toBe('false');
     expect(seen).toEqual([true, false]);
@@ -60,6 +80,7 @@ function fakeButton(): HTMLButtonElement {
     type: '',
     textContent: '',
     title: '',
+    hidden: false,
     setAttribute(name: string, value: string) {
       attributes.set(name, value);
     },

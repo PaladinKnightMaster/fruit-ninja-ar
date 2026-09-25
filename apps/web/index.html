@@ -54,21 +54,12 @@
         background: #3d4a63;
       }
 
-      #start-camera {
+      #start-camera.floating {
         position: fixed;
         top: 16px;
         right: 16px;
-        z-index: 2;
-        padding: 6px 10px;
-        color: #f5f5f5;
-        background: #2a3140;
-        border: 1px solid #8b93a7;
-        border-radius: 4px;
-        font: 14px sans-serif;
-      }
-
-      #start-camera:disabled {
-        opacity: 0.7;
+        z-index: 7;
+        max-width: 16rem;
       }
 
       #camera-preview-toggle {
@@ -159,25 +150,32 @@
         font-weight: 650;
       }
 
-      #menu-instruction,
       #results-summary {
         margin: 0 0 20px;
         font-size: 1.25rem;
         line-height: 1.4;
       }
 
-      #start-play,
+      #menu-choices {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      #menu-choices button,
+      #start-camera.floating,
       #play-again,
       #finish-round {
-        padding: 10px 18px;
+        padding: 12px 16px;
         color: #14171c;
         background: #f2f4f8;
         border: 0;
         border-radius: 6px;
-        font: 16px sans-serif;
+        font: 16px/1.35 sans-serif;
       }
 
-      #start-play:disabled {
+      #menu-choices button:disabled,
+      #start-camera.floating:disabled {
         opacity: 0.6;
       }
 
@@ -189,8 +187,8 @@
         transform: translateX(-50%);
       }
 
-      #start-camera,
-      #camera-status {
+      #camera-status,
+      #start-camera.floating {
         z-index: 7;
       }
     </style>
@@ -200,10 +198,15 @@
     <div id="menu">
       <div class="panel">
         <h1>Camera Slice</h1>
-        <p id="menu-instruction">Use your index finger to slice.</p>
-        <button id="start-play" type="button" disabled>Start</button>
+        <div id="menu-choices">
+          <button id="start-camera" type="button" disabled>
+            Start camera and move your index finger to slice.
+          </button>
+          <button id="start-mouse" type="button" disabled>Drag the cursor to slice.</button>
+        </div>
       </div>
     </div>
+    <p id="camera-status" hidden></p>
     <div id="results" hidden>
       <div class="panel">
         <h2>Results</h2>

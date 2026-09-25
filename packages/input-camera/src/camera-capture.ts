@@ -21,6 +21,13 @@ export interface CameraFrame {
 export interface CameraFrameCounts {
   submitted: number;
   skipped: number;
+  /**
+   * High-water mark of analyzes in flight together. This capture never queues,
+   * so the mark is 0 or 1.
+   */
+  maxInFlight: number;
+  /** True while the current analyze has not settled. */
+  inFlight: boolean;
 }
 
 export interface CameraCapture {
@@ -75,6 +82,7 @@ export function createCameraCapture(options: CameraCaptureOptions): CameraCaptur
   let inflight = false;
   let submitted = 0;
   let skipped = 0;
+  let maxInFlight = 0;
   let frameHandle: number | null = null;
   let rafHandle: number | null = null;
   let lastMediaTime = Number.NaN;
@@ -180,6 +188,9 @@ export function createCameraCapture(options: CameraCaptureOptions): CameraCaptur
       return;
     }
     inflight = true;
+    if (maxInFlight < 1) {
+      maxInFlight = 1;
+    }
     submitted += 1;
     try {
       await options.onFrame({
@@ -270,7 +281,7 @@ export function createCameraCapture(options: CameraCaptureOptions): CameraCaptur
       return video;
     },
     frameCounts(): CameraFrameCounts {
-      return { submitted, skipped };
+      return { submitted, skipped, maxInFlight, inFlight: inflight };
     },
     setDebugPreview(enabled: boolean): void {
       debugPreview = enabled;
