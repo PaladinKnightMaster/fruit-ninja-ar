@@ -6,12 +6,13 @@ import {
   debugVisualModel,
   formatDebugOverlay,
 } from './debug-overlay';
-import type { DebugVisualModel } from './debug-overlay';
+import type { DebugVisionStats, DebugVisualModel } from './debug-overlay';
 
 export interface DebugFrame {
   counters: GameDebugCounters;
   pointer: PointerState | null;
   fruits: readonly FruitState[];
+  vision: DebugVisionStats | null;
 }
 
 export interface DebugCanvasRecord {
@@ -101,6 +102,7 @@ export function mountDevelopmentDebug(parent: ParentNode, options?: DebugPanelOp
         counters: frame.counters,
         pointer: frame.pointer,
         activeFruitCount: countActiveFruit(frame.fruits),
+        vision: frame.vision,
       });
       const draw = (): void => {
         paintVisual(visual, debugVisualModel(true, frame.pointer, frame.fruits));

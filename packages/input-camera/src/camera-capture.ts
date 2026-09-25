@@ -33,9 +33,20 @@ export interface CameraCapture {
   readonly video: HTMLVideoElement | null;
 }
 
+/** Measurement hook payload. The game shell does not record this. */
+export interface CameraFramePathTiming {
+  /** Milliseconds from the video-frame callback until that frame's `onFrame` settles. */
+  pathMs: number;
+}
+
 export interface CameraCaptureOptions {
   onFrame: (frame: CameraFrame) => void | Promise<void>;
   onError?: (error: CameraAdapterError) => void;
+  /**
+   * Set only by the video-frame measurement page.
+   * Absent on the game-shell path, which does not read the clock here.
+   */
+  recordFrame?: (timing: CameraFramePathTiming) => void;
   debugPreview?: boolean;
   mediaDevices?: Pick<MediaDevices, 'getUserMedia'>;
   document?: Document;
@@ -199,7 +210,7 @@ export function createCameraCapture(options: CameraCaptureOptions): CameraCaptur
         return;
       }
       armVideoFrame(element);
-      void deliver(sourceTimestamp(now, metadata.presentationTime));
+      handoff(sourceTimestamp(now, metadata.presentationTime));
     });
   }
 
@@ -230,7 +241,27 @@ export function createCameraCapture(options: CameraCaptureOptions): CameraCaptur
         return;
       }
       lastMediaTime = element.currentTime;
-      void deliver(sourceTimestamp(now, undefined));
+      handoff(sourceTimestamp(now, undefined));
+    });
+  }
+
+  function handoff(sourceTimestampMs: number): void {
+    const record = options.recordFrame;
+    if (!record) {
+      void deliver(sourceTimestampMs);
+      return;
+    }
+    const submittedBefore = submitted;
+    const started = globalThis.performance?.now() ?? 0;
+    void deliver(sourceTimestampMs).finally(() => {
+      if (submitted === submittedBefore) {
+        return;
+      }
+      const ended = globalThis.performance?.now() ?? started;
+      const pathMs = ended - started;
+      if (Number.isFinite(pathMs)) {
+        record({ pathMs });
+      }
     });
   }
 

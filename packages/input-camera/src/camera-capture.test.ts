@@ -7,6 +7,7 @@ interface FakeTrack {
   stop(): void;
   addEventListener(type: string, listener: () => void): void;
   removeEventListener(type: string, listener: () => void): void;
+  end(): void;
 }
 
 function fakeTrack(): FakeTrack {
@@ -21,6 +22,11 @@ function fakeTrack(): FakeTrack {
     },
     removeEventListener(_type: string, listener: () => void) {
       listeners.delete(listener);
+    },
+    end() {
+      for (const listener of [...listeners]) {
+        listener();
+      }
     },
   };
 }
@@ -169,6 +175,61 @@ describe('camera capture', () => {
 
     expect(seen).toEqual([10, 30]);
     expect(video.callbacks).toEqual([]);
+  });
+
+  it('reports stream-ended when a track ends after a successful open', async () => {
+    const track = fakeTrack();
+    const errors: string[] = [];
+    const capture = createCameraCapture({
+      onFrame: () => undefined,
+      onError: (error) => {
+        errors.push(error.code);
+      },
+      parent: fakeParent(),
+      createVideo: () => fakeVideo(),
+      mediaDevices: {
+        getUserMedia: () => Promise.resolve({ getTracks: () => [track] } as unknown as MediaStream),
+      },
+    });
+
+    await capture.open();
+    expect(errors).toEqual([]);
+    track.end();
+    expect(errors).toEqual(['stream-ended']);
+    await capture.stop();
+  });
+
+  it('records a finite path time for a submitted frame and not for a skipped one', async () => {
+    const video = fakeVideo();
+    const seen: number[] = [];
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const capture = createCameraCapture({
+      onFrame: () => gate,
+      recordFrame: (timing) => {
+        seen.push(timing.pathMs);
+      },
+      parent: fakeParent(),
+      createVideo: () => video,
+      mediaDevices: {
+        getUserMedia: () => Promise.resolve({ getTracks: () => [fakeTrack()] } as unknown as MediaStream),
+      },
+    });
+    await capture.open();
+    capture.watch();
+
+    video.callbacks[0]?.(10, { presentationTime: 15 } as VideoFrameCallbackMetadata);
+    video.callbacks[1]?.(20, { presentationTime: 25 } as VideoFrameCallbackMetadata);
+    expect(seen).toEqual([]);
+    expect(capture.frameCounts()).toEqual({ submitted: 1, skipped: 1 });
+
+    release?.();
+    await gate;
+    await Promise.resolve();
+    expect(seen).toHaveLength(1);
+    expect(Number.isFinite(seen[0])).toBe(true);
   });
 });
 

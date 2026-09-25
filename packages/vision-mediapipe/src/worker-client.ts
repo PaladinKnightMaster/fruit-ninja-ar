@@ -15,11 +15,23 @@ export function createIndexTipWorkerClient(options: IndexTipVisionOptions = {}):
   let ready: Promise<void> | null = null;
   let busy = false;
   let finishFrame: ((result: VisionObservation | null) => void) | null = null;
+  let lastInferenceMs: number | null = null;
+  let inferenceStartedMs: number | null = null;
 
   function clearFrame(result: VisionObservation | null): void {
     const finish = finishFrame;
     finishFrame = null;
     busy = false;
+    if (result && inferenceStartedMs !== null) {
+      const ended = globalThis.performance?.now();
+      if (typeof ended === 'number') {
+        const elapsed = ended - inferenceStartedMs;
+        if (Number.isFinite(elapsed)) {
+          lastInferenceMs = elapsed;
+        }
+      }
+    }
+    inferenceStartedMs = null;
     finish?.(result);
   }
 
@@ -66,6 +78,7 @@ export function createIndexTipWorkerClient(options: IndexTipVisionOptions = {}):
       worker?.terminate();
       worker = null;
       ready = null;
+      lastInferenceMs = null;
       return Promise.resolve();
     },
     analyze(video: HTMLVideoElement, sourceTimestampMs: number): Promise<VisionObservation | null> {
@@ -90,13 +103,18 @@ export function createIndexTipWorkerClient(options: IndexTipVisionOptions = {}):
                 return;
               }
               finishFrame = resolve;
+              inferenceStartedMs = globalThis.performance?.now() ?? null;
               active.postMessage({ type: 'frame', sourceTimestampMs, bitmap }, [bitmap]);
             }),
         )
         .catch((error: unknown) => {
           busy = false;
+          inferenceStartedMs = null;
           throw error;
         });
+    },
+    lastInferenceMs(): number | null {
+      return lastInferenceMs;
     },
   };
 }

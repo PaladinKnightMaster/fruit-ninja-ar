@@ -67,16 +67,18 @@ describe('debug overlay', () => {
         counters: counters(),
         pointer: pointer(),
         activeFruitCount: 1,
+        vision: null,
       }),
     ).toBe('');
   });
 
-  it('lists slash counters and pointer fields without camera or vision rows', () => {
+  it('lists slash counters, tracking state, and empty camera rows while the mouse is the pointer', () => {
     const text = formatDebugOverlay({
       visible: true,
       counters: counters(),
       pointer: pointer({ slashActive: false, trackingState: 'temporarily-lost' }),
       activeFruitCount: 2,
+      vision: null,
     });
 
     expect(text).toContain('slash segments considered: 4');
@@ -95,13 +97,40 @@ describe('debug overlay', () => {
     expect(text).toContain('speed: 0.015000');
     expect(text).toContain('slash active: no');
     expect(text).toContain('tracking state: temporarily-lost');
+    expect(text).toContain('confidence: 0.900');
+    expect(text).toContain('frames submitted: —');
+    expect(text).toContain('frames skipped: —');
+    expect(text).toContain('inference time: —');
     expect(text).toContain('active fruit count: 2');
+    expect(text.toLowerCase()).not.toContain('mediapipe');
+  });
 
-    const lower = text.toLowerCase();
-    expect(lower).not.toContain('camera');
-    expect(lower).not.toContain('vision');
-    expect(lower).not.toContain('inference');
-    expect(lower).not.toContain('mediapipe');
+  it('shows confidence, submitted and skipped frames, and inference time', () => {
+    const text = formatDebugOverlay({
+      visible: true,
+      counters: counters(),
+      pointer: pointer({ confidence: 0.42, trackingState: 'tracked' }),
+      activeFruitCount: 1,
+      vision: { framesSubmitted: 7, framesSkipped: 2, inferenceMs: 12.3454 },
+    });
+
+    expect(text).toContain('tracking state: tracked');
+    expect(text).toContain('confidence: 0.420');
+    expect(text).toContain('frames submitted: 7');
+    expect(text).toContain('frames skipped: 2');
+    expect(text).toContain('inference time: 12.345 ms');
+
+    const waiting = formatDebugOverlay({
+      visible: true,
+      counters: counters(),
+      pointer: pointer(),
+      activeFruitCount: 1,
+      vision: { framesSubmitted: 0, framesSkipped: 0, inferenceMs: null },
+    });
+    expect(waiting).toContain('frames submitted: 0');
+    expect(waiting).toContain('frames skipped: 0');
+    expect(waiting).toContain('inference time: —');
+    expect(waiting.toLowerCase()).not.toContain('mediapipe');
   });
 
   it('leaves pointer fields empty when tracking has no sample', () => {
@@ -110,12 +139,15 @@ describe('debug overlay', () => {
       counters: counters(),
       pointer: null,
       activeFruitCount: 0,
+      vision: null,
     });
     expect(text).toContain('pointer x: —');
     expect(text).toContain('pointer y: —');
     expect(text).toContain('speed: —');
     expect(text).toContain('slash active: —');
     expect(text).toContain('tracking state: —');
+    expect(text).toContain('confidence: —');
+    expect(text).toContain('inference time: —');
   });
 
   it('counts only fruit that are active', () => {

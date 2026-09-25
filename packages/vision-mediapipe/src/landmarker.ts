@@ -94,6 +94,8 @@ export interface IndexTipVision {
    * already in flight. Callers must not queue the skipped frame.
    */
   analyze(video: HTMLVideoElement, sourceTimestampMs: number): Promise<VisionObservation | null>;
+  /** Last `detectForVideo` duration. Null until a frame is actually detected. */
+  lastInferenceMs(): number | null;
 }
 
 /**
@@ -105,6 +107,7 @@ export function createIndexTipVision(options: IndexTipVisionOptions = {}): Index
   let inflight = false;
   let generation = 0;
   let starting: Promise<void> | null = null;
+  let lastInferenceMs: number | null = null;
 
   return {
     start(): Promise<void> {
@@ -136,6 +139,7 @@ export function createIndexTipVision(options: IndexTipVisionOptions = {}): Index
       detector?.close();
       detector = null;
       inflight = false;
+      lastInferenceMs = null;
       return Promise.resolve();
     },
     analyze(video: HTMLVideoElement, sourceTimestampMs: number): Promise<VisionObservation | null> {
@@ -155,11 +159,25 @@ export function createIndexTipVision(options: IndexTipVisionOptions = {}): Index
           if (!detector) {
             return null;
           }
-          return detector.detect(video, sourceTimestampMs);
+          const started = globalThis.performance?.now();
+          try {
+            return detector.detect(video, sourceTimestampMs);
+          } finally {
+            const ended = globalThis.performance?.now();
+            if (typeof started === 'number' && typeof ended === 'number') {
+              const elapsed = ended - started;
+              if (Number.isFinite(elapsed)) {
+                lastInferenceMs = elapsed;
+              }
+            }
+          }
         })
         .finally(() => {
           inflight = false;
         });
+    },
+    lastInferenceMs(): number | null {
+      return lastInferenceMs;
     },
   };
 }

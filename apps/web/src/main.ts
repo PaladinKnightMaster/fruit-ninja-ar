@@ -14,6 +14,13 @@ import { VisionAdapterError, createIndexTipVision, visionErrorMessage } from '@c
 import type { IndexTipVision } from '@camera-slice/vision-mediapipe';
 import { mountCameraPreview } from './camera-preview';
 import type { CameraPreviewControl } from './camera-preview';
+import {
+  beginCameraStart,
+  markCameraLive,
+  releaseCameraToMouse,
+  selectPointer,
+} from './camera-session';
+import type { CameraPointerSelection } from './camera-session';
 import { mountDevelopmentDebug } from './debug-panel';
 import type { DebugPanel } from './debug-panel';
 import { createMovingTargetSpawner } from './moving-target';
@@ -64,7 +71,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement): Promise<void> {
     const cameraControls = mountStartCamera();
     let camera: CameraPointerProvider | null = null;
     let vision: IndexTipVision | null = null;
-    let useCamera = false;
+    const selection: CameraPointerSelection = { useCamera: false };
     const cameraPreview: CameraPreviewControl | null = import.meta.env.DEV
       ? mountCameraPreview(document.body, (enabled) => {
           camera?.setDebugPreview(enabled);
@@ -75,14 +82,22 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement): Promise<void> {
       if (simulation.fruits().length === 0) {
         spawnMovingTarget();
       }
-      const latest = useCamera ? (camera?.getLatest() ?? null) : provider.getLatest();
+      const latest = selectPointer(selection.useCamera, camera?.getLatest() ?? null, provider.getLatest());
       const events = simulation.update(samples.push(latest));
       const fruits = simulation.fruits();
       if (debug?.visible()) {
+        const counts = selection.useCamera ? camera?.frameCounts() : undefined;
         debug.paint({
           counters: simulation.debugCounters(),
           pointer: latest,
           fruits,
+          vision: counts
+            ? {
+                framesSubmitted: counts.submitted,
+                framesSkipped: counts.skipped,
+                inferenceMs: vision?.lastInferenceMs() ?? null,
+              }
+            : null,
         });
       }
       return {
@@ -93,12 +108,16 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement): Promise<void> {
     });
 
     cameraControls.button.addEventListener('click', () => {
-      void enableCamera(cameraControls, cameraPreview?.enabled() ?? false, (nextCamera, nextVision) => {
-        camera = nextCamera;
-        vision = nextVision;
-        useCamera = true;
-        nextCamera.setDebugPreview(cameraPreview?.enabled() ?? false);
-      });
+      void enableCamera(
+        cameraControls,
+        selection,
+        cameraPreview?.enabled() ?? false,
+        (nextCamera, nextVision) => {
+          camera = nextCamera;
+          vision = nextVision;
+          nextCamera.setDebugPreview(cameraPreview?.enabled() ?? false);
+        },
+      );
     });
 
     window.addEventListener('pagehide', () => {
@@ -149,14 +168,15 @@ function mountStartCamera(): CameraControls {
 
 async function enableCamera(
   controls: CameraControls,
+  selection: CameraPointerSelection,
   debugPreview: boolean,
   onReady: (camera: CameraPointerProvider, vision: IndexTipVision) => void,
 ): Promise<void> {
-  controls.button.disabled = true;
-  controls.status.hidden = true;
+  beginCameraStart(controls.button, controls.status);
   const vision = createIndexTipVision({
     minConfidence: defaultGameConfig.tracking.minConfidence,
   });
+  let streamEnded = false;
   const camera = createCameraPointerProvider({
     tracking: defaultGameConfig.tracking,
     minSpeed: defaultGameConfig.slash.minSpeed,
@@ -164,19 +184,27 @@ async function enableCamera(
     prepare: () => vision.start(),
     analyze: (video, sourceTimestampMs) => vision.analyze(video, sourceTimestampMs),
     onError: (error) => {
+      if (error.code === 'stream-ended') {
+        streamEnded = true;
+        releaseCameraToMouse(controls.button, controls.status, selection, cameraErrorMessage(error));
+        void vision.stop();
+        return;
+      }
       showCameraStatus(controls.status, cameraErrorMessage(error));
     },
   });
 
   try {
     await camera.start();
+    if (streamEnded) {
+      return;
+    }
     onReady(camera, vision);
-    controls.button.textContent = 'Camera on';
+    markCameraLive(controls.button, selection);
   } catch (error) {
     await camera.stop();
     await vision.stop();
-    controls.button.disabled = false;
-    showCameraStatus(controls.status, cameraFailureMessage(error));
+    releaseCameraToMouse(controls.button, controls.status, selection, cameraFailureMessage(error));
   }
 }
 

@@ -2,7 +2,13 @@
 export const packageId = '@camera-slice/input-camera' as const;
 
 export { createCameraCapture } from './camera-capture';
-export type { CameraCapture, CameraFrame, CameraFrameCounts, CameraCaptureOptions } from './camera-capture';
+export type {
+  CameraCapture,
+  CameraFrame,
+  CameraFrameCounts,
+  CameraFramePathTiming,
+  CameraCaptureOptions,
+} from './camera-capture';
 export { createCameraPointerProvider } from './camera-provider';
 export type { CameraPointerProvider, CameraPointerProviderOptions } from './camera-provider';
 export { CameraAdapterError, cameraErrorFromUnknown, cameraErrorMessage } from './errors';

@@ -237,16 +237,29 @@ async function main() {
 
   try {
     await waitForServer(server);
-    const browser = await chromium.launch({ headless: true });
+    const browser = await chromium.launch({
+      headless: true,
+      args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+    });
     try {
       const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+      await context.grantPermissions(['camera']);
       const page = await context.newPage();
       const pageErrors = [];
       page.on('pageerror', (error) => {
         pageErrors.push(error.message);
       });
       await page.goto(pageUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-      await page.waitForFunction(() => (window.__sliceBurstSeen ?? 0) > 45, { timeout: 30_000 });
+      await page.waitForFunction(
+        () => (window.__sliceBurstSeen ?? 0) > 45 || window.__sliceBurstMeasure?.ok === false,
+        { timeout: 30_000 },
+      );
+      const earlyFailure = await page.evaluate(() =>
+        window.__sliceBurstMeasure?.ok === false ? window.__sliceBurstMeasure.reason : '',
+      );
+      if (earlyFailure) {
+        throw new Error(earlyFailure);
+      }
 
       await page.evaluate(() => {
         window.__holdSliceBurst?.('whole');
@@ -312,6 +325,19 @@ async function main() {
       if (!finiteSamples(result.updateMs) || !finiteSamples(result.frameMs) || !finiteSamples(result.canvasMs)) {
         throw new Error('timing samples were empty or non-finite');
       }
+      if (!result.previewDefaultHidden || result.previewIsGameCanvas) {
+        throw new Error(
+          `preview element was not a hidden non-texture (defaultHidden=${result.previewDefaultHidden}, gameCanvas=${result.previewIsGameCanvas})`,
+        );
+      }
+      if (
+        !finiteSamples(result.previewHiddenFrameMs) ||
+        !finiteSamples(result.previewShownFrameMs) ||
+        result.previewHiddenFrames !== result.previewHiddenFrameMs.length ||
+        result.previewShownFrames !== result.previewShownFrameMs.length
+      ) {
+        throw new Error('preview frame times were empty or non-finite');
+      }
       if (result.graphics.backend !== 'WebGL2') {
         throw new Error(`graphics backend ${result.graphics.backend}`);
       }
@@ -327,8 +353,12 @@ async function main() {
         graphicsRenderer: result.graphics.renderer,
         graphicsVendor: result.graphics.vendor,
         scenario:
-          'One pooled target. Repeated slice presentation: whole target, then the two slice halves, debug canvas on. Not eight meshes.',
+          'One pooled target. Repeated slice presentation: whole target, then the two slice halves, debug canvas on. The camera preview element is hidden for the first half of the measured frames and shown (160×120 debug flag) for the second half. The live feed stays hidden until that flag. The video is a DOM element, not a game texture. Not eight meshes.',
         debugStartedOff: result.debugStartedOff,
+        previewDefaultHidden: result.previewDefaultHidden,
+        previewHiddenFrames: result.previewHiddenFrames,
+        previewShownFrames: result.previewShownFrames,
+        previewIsGameCanvas: result.previewIsGameCanvas,
         measuredFrames: result.measuredFrames,
         wholeTargetFrames: result.wholeTargetFrames,
         slicedHalfFrames: result.slicedHalfFrames,
@@ -341,6 +371,8 @@ async function main() {
         },
         playCanvasUpdate: summarize(result.updateMs),
         playCanvasFrame: summarize(result.frameMs),
+        playCanvasFramePreviewHidden: summarize(result.previewHiddenFrameMs),
+        playCanvasFramePreviewShown: summarize(result.previewShownFrameMs),
         debugCanvas: summarize(result.canvasMs),
         playCanvasUpdateByPresentation: splitAlternate(result.updateMs),
         playCanvasFrameByPresentation: splitAlternate(result.frameMs),
