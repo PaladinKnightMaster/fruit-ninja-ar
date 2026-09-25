@@ -2,6 +2,19 @@
 
 Pure TypeScript simulation: fruit lifecycle, deterministic kinematics, swept collision, scoring, and event production. Must run in Node tests without DOM, WebGL, or a camera. Must not import MediaPipe, PlayCanvas, vision, camera, input providers, or the renderer. Inject GameClock and RandomSource; do not read wall-clock time or Math.random directly.
 
+## Playable session
+
+`createPlayableSession({ clock, random, config?, simulation? })` is the round the renderer and replay fixtures call. `config` defaults to `defaultGameConfig`. Omit `simulation` to spawn on `defaultSimulationConfig.spawnIntervalMs` (`autoSpawn: true`). Pass `simulation` to keep that config, including `autoSpawn: false` when a fixture places known targets with `spawnFruit`.
+
+```ts
+const events = session.update(pointer); // null when there is no new sample
+session.activeFruits(); // spawned or active; missed and sliced fruit are absent
+session.fruits(); // still in the world, including sliced and missed until despawn
+session.score(); // pointsPerSlice added once per fruit-sliced event
+```
+
+Draw active fruit from `activeFruits`. Drop missed fruit; they are already out of that set, and `fruit-missed` is the transition. After `despawnAfterMs`, a missed fruit also leaves `fruits()`. Hit feedback and the score both come from `fruit-sliced` in `events`. `score()` is that total. Do not add points a second time, and do not decide a hit in the renderer. One continuous slash may include several `fruit-sliced` events. Each fruit id appears in at most one.
+
 ## Debug counters
 
 `GameSimulation.debugCounters()` returns a copy of the local diagnostics. Changing the copy does not change the simulation, and the counts do not change collision results. A rejected slash still returns no `fruit-sliced` event.
