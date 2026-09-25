@@ -1,0 +1,27 @@
+---
+description: TypeScript standards for hot paths, time units, coordinates, events, and dependencies.
+globs: "**/*.ts"
+alwaysApply: false
+---
+
+# TypeScript standards
+
+Strict TypeScript. Public boundaries have explicit types. Validate worker and external payloads at runtime.
+
+## Hot path
+
+In per-frame code: no unnecessary allocation, no `await`, no per-frame logging, no JSON of frame data, bounded buffers. Do not micro-optimize cold code.
+
+## Units and coordinates
+
+External time fields are milliseconds and end in `Ms`. Velocity uses elapsed timestamps.
+
+Name the coordinate space on every coordinate-bearing type. Do not pass a bare `{ x, y }` across a package boundary.
+
+## State, events, config
+
+Use a state union, not parallel booleans. Use discriminated unions, not stringly-typed global events. Put tunable values in config. No unexplained constants in collision, filter, or tracking loops.
+
+## Dependencies
+
+Add a dependency only when it replaces real complexity, the bundle cost is known, the license is acceptable, and the capability is needed now. A new architecture dependency needs an ADR.

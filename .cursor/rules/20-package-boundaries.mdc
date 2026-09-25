@@ -1,0 +1,20 @@
+---
+description: Allowed and forbidden imports between Camera Slice packages.
+globs: "{packages,apps}/**/*.ts"
+alwaysApply: false
+---
+
+# Package boundaries
+
+`game-core` imports `@camera-slice/contracts` only.
+
+Forbidden:
+
+- `game-core` → MediaPipe, PlayCanvas, `vision-*`, `input-*`, `renderer-*`
+- `input-core` → MediaPipe, PlayCanvas, `game-core`, `vision-*`, `renderer-*`
+- `vision-mediapipe` and `input-camera` → `game-core`, `renderer-*`
+- `renderer-playcanvas` → MediaPipe, `vision-*`, `input-camera`
+
+`apps/web` is the composition root and may wire concrete adapters. The renderer consumes state and events; it does not decide hits.
+
+`pnpm boundaries` is the gate. See `docs/02-architecture/04-repository-layout.md`.

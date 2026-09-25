@@ -1,0 +1,21 @@
+{
+  "name": "@camera-slice/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -b --pretty false"
+  },
+  "dependencies": {
+    "@camera-slice/contracts": "workspace:*",
+    "@camera-slice/game-core": "workspace:*",
+    "@camera-slice/input-core": "workspace:*",
+    "@camera-slice/input-camera": "workspace:*",
+    "@camera-slice/input-mouse": "workspace:*",
+    "@camera-slice/input-touch": "workspace:*",
+    "@camera-slice/input-replay": "workspace:*",
+    "@camera-slice/vision-mediapipe": "workspace:*",
+    "@camera-slice/renderer-playcanvas": "workspace:*",
+    "@camera-slice/telemetry": "workspace:*"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@camera-slice/input-camera",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -b --pretty false"
+  },
+  "dependencies": {
+    "@camera-slice/contracts": "workspace:*",
+    "@camera-slice/input-core": "workspace:*"
+  }
+}

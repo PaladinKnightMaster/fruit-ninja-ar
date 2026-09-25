@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Camera Slice</title>
+    <style>
+      html,
+      body,
+      #app {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        background: #111;
+        color: #f5f5f5;
+        font-family: sans-serif;
+      }
+
+      #game {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+
+      #controls {
+        position: fixed;
+        left: 16px;
+        bottom: 16px;
+        display: flex;
+        gap: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game"></canvas>
+      <div id="controls">
+        <button id="start-camera" type="button">Start Camera</button>
+        <button id="toggle-debug" type="button">Debug</button>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
