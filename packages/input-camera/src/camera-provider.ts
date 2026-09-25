@@ -234,7 +234,7 @@ export function createCameraPointerProvider(
       capture?.setDebugPreview(enabled);
     },
     frameCounts(): CameraFrameCounts {
-      return capture?.frameCounts() ?? { submitted: 0, skipped: 0 };
+      return capture?.frameCounts() ?? { submitted: 0, skipped: 0, maxInFlight: 0, inFlight: false };
     },
     inputQuality(): InputQualitySnapshot {
       return processor.inputQuality();

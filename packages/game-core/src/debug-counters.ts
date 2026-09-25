@@ -21,6 +21,8 @@ export interface GameDebugCounters {
   slashSegmentsConsidered: number;
   slashSegmentsRejected: SlashRejectCounts;
   discontinuities: number;
+  /** Manual and automatic spawns that entered the world. A rejected spawn is not counted. */
+  fruitsSpawned: number;
   fruitsSliced: number;
   fruitsMissed: number;
   duplicateHitAttemptsPrevented: number;
@@ -38,6 +40,7 @@ export function createDebugCounters(): GameDebugCounters {
       'segment-too-long': 0,
     },
     discontinuities: 0,
+    fruitsSpawned: 0,
     fruitsSliced: 0,
     fruitsMissed: 0,
     duplicateHitAttemptsPrevented: 0,
@@ -50,6 +53,7 @@ export function copyDebugCounters(counters: GameDebugCounters): GameDebugCounter
     slashSegmentsConsidered: counters.slashSegmentsConsidered,
     slashSegmentsRejected: { ...counters.slashSegmentsRejected },
     discontinuities: counters.discontinuities,
+    fruitsSpawned: counters.fruitsSpawned,
     fruitsSliced: counters.fruitsSliced,
     fruitsMissed: counters.fruitsMissed,
     duplicateHitAttemptsPrevented: counters.duplicateHitAttemptsPrevented,

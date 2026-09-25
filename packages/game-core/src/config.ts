@@ -71,8 +71,10 @@ export const defaultSimulationConfig: SimulationConfig = {
   maxSegmentLength: 2,
   fruit: {
     colliderRadius: 0.08,
-    launchSpeedMin: 0.0009,
-    launchSpeedMax: 0.0015,
+    // 16 ms semi-implicit Euler from y = 1.05. The slow toss peaks near y = 0.40
+    // and the fast toss near y = 0.25. Upward velocity is the negation of these speeds.
+    launchSpeedMin: 0.001823,
+    launchSpeedMax: 0.00202,
     launchVelocityXMin: -0.0003,
     launchVelocityXMax: 0.0003,
     angularVelocityMin: -0.004,

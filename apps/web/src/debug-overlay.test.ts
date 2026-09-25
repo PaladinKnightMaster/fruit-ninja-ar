@@ -21,6 +21,7 @@ function counters(overrides: Partial<GameDebugCounters> = {}): GameDebugCounters
       'segment-too-long': 0,
     },
     discontinuities: 1,
+    fruitsSpawned: 8,
     fruitsSliced: 3,
     fruitsMissed: 5,
     duplicateHitAttemptsPrevented: 6,

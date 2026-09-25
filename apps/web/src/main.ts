@@ -23,8 +23,16 @@ import {
 import type { CameraPointerSelection } from './camera-session';
 import { mountDevelopmentDebug } from './debug-panel';
 import type { DebugPanel } from './debug-panel';
+import { countActiveFruit } from './debug-overlay';
+import {
+  browserDebugDownloadEnv,
+  createDebugSessionRecorder,
+  downloadDebugSessionReport,
+  readDebugClientEnvironment,
+} from './debug-session';
+import type { DebugClientEnvironment, DebugInputMode, DebugSessionRecorder } from './debug-session';
 import { advancePlayableFrame } from './playable-frame';
-import { menuInstruction, resultsSummary } from './shell-flow';
+import { cameraChoiceLabel, mouseChoiceLabel, resultsSummary } from './shell-flow';
 import type { ShellPhase } from './shell-flow';
 
 const browserClock: GameClock = {
@@ -35,31 +43,39 @@ const browserClock: GameClock = {
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game');
 const menu = document.querySelector<HTMLElement>('#menu');
-const startPlay = document.querySelector<HTMLButtonElement>('#start-play');
+const menuChoices = document.querySelector<HTMLElement>('#menu-choices');
+const startCamera = document.querySelector<HTMLButtonElement>('#start-camera');
+const startMouse = document.querySelector<HTMLButtonElement>('#start-mouse');
+const cameraStatus = document.querySelector<HTMLParagraphElement>('#camera-status');
 const results = document.querySelector<HTMLElement>('#results');
 const resultsSummaryNode = document.querySelector<HTMLParagraphElement>('#results-summary');
 const playAgain = document.querySelector<HTMLButtonElement>('#play-again');
 const finishRound = document.querySelector<HTMLButtonElement>('#finish-round');
-const instruction = document.querySelector<HTMLParagraphElement>('#menu-instruction');
 
 if (
   !canvas ||
   !menu ||
-  !startPlay ||
+  !menuChoices ||
+  !startCamera ||
+  !startMouse ||
+  !cameraStatus ||
   !results ||
   !resultsSummaryNode ||
   !playAgain ||
-  !finishRound ||
-  !instruction
+  !finishRound
 ) {
   throw new Error('Camera Slice shell is missing required DOM nodes.');
 }
 
-instruction.textContent = menuInstruction;
+startCamera.textContent = cameraChoiceLabel;
+startMouse.textContent = mouseChoiceLabel;
 
 void startMouseScene(canvas, {
   menu,
-  startPlay,
+  menuChoices,
+  startCamera,
+  startMouse,
+  cameraStatus,
   results,
   resultsSummaryNode,
   playAgain,
@@ -68,7 +84,10 @@ void startMouseScene(canvas, {
 
 interface ShellNodes {
   menu: HTMLElement;
-  startPlay: HTMLButtonElement;
+  menuChoices: HTMLElement;
+  startCamera: HTMLButtonElement;
+  startMouse: HTMLButtonElement;
+  cameraStatus: HTMLParagraphElement;
   results: HTMLElement;
   resultsSummaryNode: HTMLParagraphElement;
   playAgain: HTMLButtonElement;
@@ -76,10 +95,11 @@ interface ShellNodes {
 }
 
 /**
- * Mouse samples go to game-core unchanged, including lost tracking and
- * `continuous === false`. Only a new sample is submitted; a repeated read
+ * Mouse and camera samples go to game-core unchanged, including lost tracking
+ * and `continuous === false`. Only a new sample is submitted; a repeated read
  * would sweep the same segment again.
- * The round starts from the menu. Debug controls stay off until a developer turns them on.
+ * A round starts only after the camera choice or the mouse choice.
+ * Debug stays off until a developer turns it on. Production does not record.
  */
 async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes): Promise<void> {
   let scene: MinimalMouseScene | null = null;
@@ -95,12 +115,22 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     let phase: ShellPhase = 'menu';
     let roundSeed = 0;
     let shownScore = 0;
+    let roundStartedAtMs = 0;
+    const recorder: DebugSessionRecorder | null = import.meta.env.DEV ? createDebugSessionRecorder() : null;
 
-    scene = await createMinimalMouseScene(gameCanvas);
+    scene = await createMinimalMouseScene(
+      gameCanvas,
+      recorder
+        ? {
+            recordUpdate: (record) => {
+              recorder.noteRenderMs(record.frameMs);
+            },
+          }
+        : undefined,
+    );
     await provider.start();
     const activeScene = scene;
-    const debug: DebugPanel | null = import.meta.env.DEV ? mountDevelopmentDebug(document.body) : null;
-    const cameraControls = mountStartCamera();
+    const cameraControls = { button: nodes.startCamera, status: nodes.cameraStatus };
     const scoreboard = mountScoreboard();
     let camera: CameraPointerProvider | null = null;
     let vision: IndexTipVision | null = null;
@@ -110,11 +140,76 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
           camera?.setDebugPreview(enabled);
         })
       : null;
+    const debug: DebugPanel | null = import.meta.env.DEV
+      ? mountDevelopmentDebug(document.body, {
+          onVisibleChange(visible: boolean): void {
+            cameraPreview?.setVisible(visible);
+            if (!recorder) {
+              return;
+            }
+            if (visible) {
+              if (phase === 'playing' && !recorder.recording()) {
+                recorder.begin(browserClock.nowMs(), roundStartedAtMs);
+              }
+              return;
+            }
+            publishRecording();
+          },
+        })
+      : null;
 
-    function beginRound(): void {
+    function parkChoices(): void {
+      nodes.menuChoices.append(nodes.startCamera, nodes.startMouse);
+      nodes.startCamera.classList.remove('floating');
+    }
+
+    function floatCameraRetry(): void {
+      nodes.startCamera.classList.add('floating');
+      document.body.append(nodes.startCamera);
+      nodes.startCamera.hidden = false;
+    }
+
+    function publishRecording(): void {
+      if (!import.meta.env.DEV) {
+        return;
+      }
+      if (!recorder?.recording() || !session) {
+        return;
+      }
+      const report = recorder.build({
+        nowMs: browserClock.nowMs(),
+        roundStartedAtMs,
+        environment: currentEnvironment(),
+        viewport: {
+          width: window.innerWidth,
+          height: window.innerHeight,
+          devicePixelRatio: window.devicePixelRatio || 1,
+        },
+        graphicsBackend: activeScene.graphicsBackend(),
+        counters: session.debugCounters(),
+        score: session.score(),
+        spawnApexes: session.spawnApexes(),
+        spawnApexAggregates: session.spawnApexAggregates(),
+      });
+      if (report) {
+        downloadDebugSessionReport(report, browserDebugDownloadEnv());
+      }
+    }
+
+    function beginRound(mode: DebugInputMode): void {
       if (phase === 'playing') {
         return;
       }
+      publishRecording();
+      if (mode === 'mouse') {
+        selection.useCamera = false;
+        void camera?.stop();
+        void vision?.stop();
+        camera = null;
+        vision = null;
+        nodes.startCamera.textContent = cameraChoiceLabel;
+      }
+      parkChoices();
       roundSeed += 1;
       session = createPlayableSession({
         clock: browserClock,
@@ -123,12 +218,16 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       samples = createFreshPointerGate();
       phase = 'playing';
       shownScore = 0;
+      roundStartedAtMs = browserClock.nowMs();
       scoreboard.show(0);
       scoreboard.setVisible(true);
       nodes.menu.hidden = true;
       nodes.results.hidden = true;
       nodes.finishRound.hidden = false;
       activeScene.unlockAudio();
+      if (debug?.visible()) {
+        recorder?.begin(roundStartedAtMs, roundStartedAtMs);
+      }
     }
 
     function showResults(): void {
@@ -141,6 +240,18 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       nodes.resultsSummaryNode.textContent = resultsSummary(shownScore);
     }
 
+    function showMenu(): void {
+      phase = 'menu';
+      nodes.results.hidden = true;
+      nodes.menu.hidden = false;
+      nodes.finishRound.hidden = true;
+      scoreboard.setVisible(false);
+      parkChoices();
+      nodes.startMouse.disabled = false;
+      nodes.startCamera.disabled = false;
+      nodes.startCamera.textContent = cameraChoiceLabel;
+    }
+
     activeScene.start(() => {
       // Draw from the latest pointer. This callback does not wait on the vision worker.
       if (phase !== 'playing' || !session) {
@@ -150,6 +261,24 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       const advanced = advancePlayableFrame(session, samples.push(latest), browserClock.nowMs());
       shownScore = advanced.score;
       scoreboard.show(advanced.score);
+      if (recorder?.recording()) {
+        recorder.noteGameplay({
+          nowMs: browserClock.nowMs(),
+          pointer: latest,
+          activeFruitCount: countActiveFruit(session.fruits()),
+          inputMode: selection.useCamera ? 'camera' : 'mouse',
+        });
+        if (selection.useCamera && camera) {
+          const counts = camera.frameCounts();
+          recorder.noteVision({
+            framesSubmitted: counts.submitted,
+            framesSkipped: counts.skipped,
+            maxInFlight: counts.maxInFlight,
+            inFlight: counts.inFlight,
+            inferenceMs: vision?.lastInferenceMs() ?? null,
+          });
+        }
+      }
       if (debug?.visible()) {
         const counts = selection.useCamera ? camera?.frameCounts() : undefined;
         debug.paint({
@@ -163,14 +292,18 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
                 inferenceMs: vision?.lastInferenceMs() ?? null,
               }
             : null,
-          quality:
-            selection.useCamera && camera ? camera.inputQuality() : provider.inputQuality(),
+          quality: selection.useCamera && camera ? camera.inputQuality() : provider.inputQuality(),
         });
       }
       return advanced.frame;
     });
 
-    cameraControls.button.addEventListener('click', () => {
+    nodes.startCamera.addEventListener('click', () => {
+      if (phase !== 'playing' && selection.useCamera && camera) {
+        beginRound('camera');
+        return;
+      }
+      nodes.startMouse.disabled = true;
       void enableCamera(
         cameraControls,
         selection,
@@ -179,19 +312,36 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
           camera = nextCamera;
           vision = nextVision;
           nextCamera.setDebugPreview(cameraPreview?.enabled() ?? false);
-          beginRound();
+          if (phase === 'playing') {
+            parkChoices();
+            return;
+          }
+          beginRound('camera');
         },
-      );
+        () => {
+          if (phase === 'playing') {
+            floatCameraRetry();
+            return;
+          }
+          nodes.startMouse.disabled = false;
+        },
+      ).finally(() => {
+        if (phase !== 'playing') {
+          nodes.startMouse.disabled = false;
+        }
+      });
     });
 
-    nodes.startPlay.disabled = false;
-    nodes.startPlay.addEventListener('click', () => {
-      beginRound();
+    nodes.startMouse.disabled = false;
+    nodes.startCamera.disabled = false;
+    nodes.startMouse.addEventListener('click', () => {
+      beginRound('mouse');
     });
     nodes.playAgain.addEventListener('click', () => {
-      beginRound();
+      showMenu();
     });
     nodes.finishRound.addEventListener('click', () => {
+      publishRecording();
       showResults();
     });
 
@@ -206,6 +356,19 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     void provider.stop();
     showStartError(error);
   }
+}
+
+function currentEnvironment(): DebugClientEnvironment {
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  const base = {
+    userAgent: nav.userAgent,
+    platform: nav.platform,
+    hardwareConcurrency: nav.hardwareConcurrency,
+  };
+  if (typeof nav.deviceMemory === 'number') {
+    return readDebugClientEnvironment({ ...base, deviceMemory: nav.deviceMemory });
+  }
+  return readDebugClientEnvironment(base);
 }
 
 function idleFrame(nowMs: number): SceneFrame {
@@ -251,11 +414,6 @@ function showStartError(error: unknown): void {
   document.body.appendChild(note);
 }
 
-interface CameraControls {
-  button: HTMLButtonElement;
-  status: HTMLParagraphElement;
-}
-
 /**
  * Start Camera is the explicit permission gesture.
  * The live video stays hidden unless the developer preview flag is on.
@@ -263,25 +421,12 @@ interface CameraControls {
  * After the camera provider starts, it moves the same pointer marker as the mouse.
  * Denial leaves the button enabled so the player can retry.
  */
-function mountStartCamera(): CameraControls {
-  const button = document.createElement('button');
-  button.id = 'start-camera';
-  button.type = 'button';
-  button.textContent = 'Start Camera';
-
-  const status = document.createElement('p');
-  status.id = 'camera-status';
-  status.hidden = true;
-
-  document.body.append(button, status);
-  return { button, status };
-}
-
 async function enableCamera(
-  controls: CameraControls,
+  controls: { button: HTMLButtonElement; status: HTMLParagraphElement },
   selection: CameraPointerSelection,
   debugPreview: boolean,
   onReady: (camera: CameraPointerProvider, vision: IndexTipVision) => void,
+  onReleased: () => void,
 ): Promise<void> {
   beginCameraStart(controls.button, controls.status);
   const vision = createIndexTipWorkerClient({
@@ -298,6 +443,7 @@ async function enableCamera(
       if (error.code === 'stream-ended') {
         streamEnded = true;
         releaseCameraToMouse(controls.button, controls.status, selection, cameraErrorMessage(error));
+        onReleased();
         void vision.stop();
         return;
       }
@@ -319,6 +465,7 @@ async function enableCamera(
     await camera.stop();
     await vision.stop();
     releaseCameraToMouse(controls.button, controls.status, selection, cameraFailureMessage(error));
+    onReleased();
   }
 }
 

@@ -76,6 +76,7 @@ describe('debug counters', () => {
         'segment-too-long': 0,
       },
       discontinuities: 0,
+      fruitsSpawned: 1,
       fruitsSliced: 0,
       fruitsMissed: 0,
       duplicateHitAttemptsPrevented: 0,

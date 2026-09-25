@@ -5,6 +5,8 @@ export const cameraPreviewToggleId = 'camera-preview-toggle';
 
 export interface CameraPreviewControl {
   enabled(): boolean;
+  /** Show the toggle. Hiding it also turns the preview off. */
+  setVisible(visible: boolean): void;
 }
 
 /**
@@ -24,6 +26,7 @@ export function mountCameraPreview(
   button.setAttribute('aria-pressed', 'false');
 
   let enabled = cameraPreviewDefaultEnabled;
+  button.hidden = true;
 
   button.addEventListener('click', () => {
     enabled = !enabled;
@@ -36,6 +39,15 @@ export function mountCameraPreview(
   return {
     enabled(): boolean {
       return enabled;
+    },
+    setVisible(visible: boolean): void {
+      button.hidden = !visible;
+      if (visible || !enabled) {
+        return;
+      }
+      enabled = false;
+      button.setAttribute('aria-pressed', 'false');
+      onChange(false);
     },
   };
 }

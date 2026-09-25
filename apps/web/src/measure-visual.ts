@@ -98,6 +98,7 @@ const counters = {
     'segment-too-long': 0,
   },
   discontinuities: 0,
+  fruitsSpawned: fruitPoolSize,
   fruitsSliced: fruitPoolSize,
   fruitsMissed: 0,
   duplicateHitAttemptsPrevented: 0,

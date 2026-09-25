@@ -16,6 +16,7 @@ import {
 } from 'playcanvas';
 import type { GraphicsDevice } from 'playcanvas';
 import { feedbackAgeMs, sparkOffset } from './effects';
+import { graphicsBackendLabel } from './graphics-backend';
 import { fruitKindIndex } from './fruit-art';
 import { createFruitMeshLibrary } from './fruit-meshes';
 import type { FruitMeshLibrary } from './fruit-meshes';
@@ -109,7 +110,8 @@ export interface SceneUpdateRecord {
 
 export interface MinimalMouseSceneOptions {
   /**
-   * Measurement hook. Absent on the game-shell path, which does not time itself.
+   * Measurement hook. The production shell does not pass this.
+   * The development shell passes it so a local debug download can store frame time.
    * Recording does not change which entities are shown and does not decide hits.
    */
   recordUpdate?: (record: SceneUpdateRecord) => void;
@@ -118,6 +120,8 @@ export interface MinimalMouseSceneOptions {
 export interface MinimalMouseScene {
   /** Runs `step` once per engine frame, then applies the returned snapshot. */
   start(step: () => SceneFrame): void;
+  /** WebGL2 or WebGPU, plus the browser renderer string when it is available. */
+  graphicsBackend(): string;
   /** Resume the slice tone after a user gesture. Sound is not required to play. */
   unlockAudio(): void;
   dispose(): void;
@@ -153,6 +157,7 @@ export async function createMinimalMouseScene(
   sceneOptions?: MinimalMouseSceneOptions,
 ): Promise<MinimalMouseScene> {
   const device = await createWebGl2Device(canvas);
+  const graphicsLabel = graphicsBackendLabel(device.deviceType, readUnmaskedRenderer(device));
   const app = new AppBase(canvas);
   const sliceAudio = createSliceAudio();
 
@@ -268,6 +273,9 @@ export async function createMinimalMouseScene(
     }
 
     return {
+      graphicsBackend(): string {
+        return graphicsLabel;
+      },
       start(step: () => SceneFrame): void {
         if (started || disposed) {
           return;
@@ -744,6 +752,12 @@ async function createWebGl2Device(canvas: HTMLCanvasElement): Promise<GraphicsDe
     throw new Error('Camera Slice requires a WebGL2 graphics device');
   }
   return created;
+}
+
+function readUnmaskedRenderer(device: GraphicsDevice): string | null {
+  const candidate = device as GraphicsDevice & { unmaskedRenderer?: unknown };
+  const value = candidate.unmaskedRenderer;
+  return typeof value === 'string' ? value : null;
 }
 
 function isGraphicsDevice(value: unknown): value is GraphicsDevice {

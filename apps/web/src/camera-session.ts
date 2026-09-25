@@ -1,3 +1,5 @@
+import { cameraChoiceLabel } from './shell-flow';
+
 /** The Start Camera button the shell already mounts. */
 export interface CameraButtonControl {
   disabled: boolean;
@@ -15,7 +17,7 @@ export interface CameraPointerSelection {
   useCamera: boolean;
 }
 
-export const startCameraLabel = 'Start Camera';
+export const startCameraLabel = cameraChoiceLabel;
 export const cameraOnLabel = 'Camera on';
 
 export function beginCameraStart(button: CameraButtonControl, status: CameraStatusControl): void {
