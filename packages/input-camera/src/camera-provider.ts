@@ -121,6 +121,7 @@ export function createCameraPointerProvider(
       if (!started) {
         return;
       }
+      // A thrown analyze is a vision failure. A null result is a skipped frame.
       publish(
         {
           sourceTimestampMs: frame.sourceTimestampMs,
@@ -129,9 +130,7 @@ export function createCameraPointerProvider(
         },
         now(),
       );
-      if (!isMalformedVision(error)) {
-        options.onVisionError?.(error);
-      }
+      options.onVisionError?.(error);
     }
   }
 
@@ -170,7 +169,15 @@ export function createCameraPointerProvider(
           return;
         }
         if (options.prepare) {
-          await options.prepare();
+          try {
+            await options.prepare();
+          } catch (error) {
+            // Detector init runs here, before the first frame. Surface it, then
+            // let start() reject so the shell can leave the camera.
+            failTracking();
+            options.onVisionError?.(error);
+            throw error;
+          }
         }
         if (!started) {
           await next.stop();
@@ -251,6 +258,3 @@ function withFrameTime(observation: VisionObservation, sourceTimestampMs: number
   return next;
 }
 
-function isMalformedVision(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'malformed-result';
-}

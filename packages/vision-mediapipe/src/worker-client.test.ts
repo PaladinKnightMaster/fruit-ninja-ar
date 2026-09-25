@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { VisionAdapterError } from './errors';
 import { createIndexTipWorkerClient } from './worker-client';
 
 class FakeWorker {
@@ -163,6 +164,58 @@ describe('index tip worker client', () => {
     await expect(pending).resolves.toBeNull();
     expect(closed.count).toBe(1);
     expect(pendingBitmaps).toHaveLength(0);
+  });
+
+  it('rejects start when the worker reports a detector init failure', async () => {
+    installFakes();
+    const vision = createIndexTipWorkerClient();
+    const starting = vision.start();
+    const worker = FakeWorker.instances[0];
+    if (!worker) {
+      throw new Error('worker was not created');
+    }
+    worker.emit({
+      type: 'error',
+      code: 'model-load-failed',
+      message: 'Hand Landmarker could not be loaded.',
+    });
+
+    await expect(starting).rejects.toBeInstanceOf(VisionAdapterError);
+    await expect(starting).rejects.toMatchObject({
+      code: 'model-load-failed',
+      message: 'Hand Landmarker could not be loaded.',
+    });
+  });
+
+  it('rejects an in-flight frame when the worker reports an error', async () => {
+    const { vision, worker } = await startedClient();
+    const pending = vision.analyze(fakeVideo(), 40);
+    releaseBitmap();
+    await flush();
+    expect(worker.posted.filter((message) => frameType(message.data) === 'frame')).toHaveLength(1);
+
+    worker.emit({
+      type: 'error',
+      code: 'malformed-result',
+      message: 'Hand Landmarker returned an unusable frame.',
+    });
+
+    await expect(pending).rejects.toBeInstanceOf(VisionAdapterError);
+    await expect(pending).rejects.toMatchObject({ code: 'malformed-result' });
+
+    const next = vision.analyze(fakeVideo(), 80);
+    releaseBitmap();
+    await flush();
+    worker.emit({
+      type: 'observation',
+      inferenceMs: 4,
+      observation: {
+        sourceTimestampMs: 80,
+        handPresent: false,
+        confidence: 0,
+      },
+    });
+    await expect(next).resolves.toMatchObject({ sourceTimestampMs: 80 });
   });
 });
 

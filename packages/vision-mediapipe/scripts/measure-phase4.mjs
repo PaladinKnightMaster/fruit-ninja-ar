@@ -4,6 +4,7 @@
  *
  *   pnpm measure:phase4
  *   node packages/vision-mediapipe/scripts/measure-phase4.mjs --sample-ms=20000 --soak-ms=600000
+ *   node packages/vision-mediapipe/scripts/measure-phase4.mjs --only=fruit --sample-ms=20000
  */
 /* global process, URL, console, fetch, setTimeout, window */
 import { spawn } from 'node:child_process';
@@ -17,6 +18,13 @@ const port = 5194;
 const viewport = { width: 1280, height: 720 };
 const sampleMs = readArg('sample-ms', 20_000);
 const soakMs = readArg('soak-ms', 600_000);
+const only = readStringArg('only');
+
+function readStringArg(name) {
+  const prefix = `--${name}=`;
+  const found = process.argv.find((arg) => arg.startsWith(prefix));
+  return found ? found.slice(prefix.length) : '';
+}
 
 function readArg(name, fallback) {
   const prefix = `--${name}=`;
@@ -105,7 +113,11 @@ function scenarioText(runtime) {
   return `Hidden camera element, fake Chromium camera, no physical camera. Each new video frame is scheduled with requestVideoFrameCallback and dropped while one analyze is in flight. No frame queue. Capture asks for ideal 640×480. Debug preview stays off. The video is not a game texture. A 32×32 WebGL2 canvas clears on requestAnimationFrame while vision runs. The animation interval is the time between callback entries, not the vsync timestamp. That callback does not await inference. ${landmarker}. Wall-clock numbers are not a CI assertion.`;
 }
 
-async function measureOnce(pageUrl, { runtime, durationMs, steadySkipMs }) {
+function fruitScenarioText() {
+  return 'Hidden camera element, fake Chromium camera, no physical camera. Debug preview stays off. The video is not a game texture. The vision worker runs detectForVideo off the page thread with one analyze in flight and no frame queue. Capture asks for ideal 640×480. The PlayCanvas playable scene fills the viewport: the session auto-spawns fruit, and a measurement slash crosses the left of the playfield so some fruit stay active while others show hit-feedback splits. Each animation frame calls session.update inside the PlayCanvas update callback and does not await inference. Render-plus-simulation time is that callback through frameend, after the WebGL2 draw. Percentiles use frames that draw active fruit or hit feedback while a vision frame is in flight, after the first 1 second. The run must also put active fruit and a split pair on screen together. Wall-clock numbers are not a CI assertion.';
+}
+
+async function measureOnce(pageUrl, { runtime, durationMs, steadySkipMs, scene = 'clear' }) {
   const browser = await chromium.launch({
     headless: true,
     args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
@@ -144,7 +156,7 @@ async function measureOnce(pageUrl, { runtime, durationMs, steadySkipMs }) {
       }
     })();
 
-    const query = `runtime=${runtime}&durationMs=${durationMs}&steadySkipMs=${steadySkipMs}`;
+    const query = `runtime=${runtime}&durationMs=${durationMs}&steadySkipMs=${steadySkipMs}&scene=${scene}`;
     await page.goto(`${pageUrl}?${query}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
     page.setDefaultTimeout(durationMs + 180_000);
     await page.waitForFunction(() => window.__phase4Measure, undefined, {
@@ -239,6 +251,45 @@ async function main() {
 
   try {
     await waitForServer(server, pageUrl);
+    if (only === 'fruit') {
+      const fruit = await measureOnce(pageUrl, {
+        runtime: 'worker',
+        durationMs: sampleMs,
+        steadySkipMs: 1_000,
+        scene: 'fruit',
+      });
+      const report = {
+        device: deviceLabel(),
+        os: osLabel(),
+        browser: `Chromium ${fruit.browserVersion}`,
+        userAgent: fruit.result.userAgent,
+        resolution: {
+          viewport: fruit.result.resolution,
+          canvas: fruit.result.canvas,
+          frame: { width: fruit.result.frameWidth, height: fruit.result.frameHeight },
+          captureIdeal: {
+            width: fruit.result.captureIdealWidth,
+            height: fruit.result.captureIdealHeight,
+          },
+        },
+        graphicsBackend: fruit.result.graphics.backend,
+        graphicsVersion: fruit.result.graphics.version,
+        graphicsRenderer: fruit.result.graphics.renderer,
+        graphicsVendor: fruit.result.graphics.vendor,
+        delegate: 'CPU',
+        scheduler: 'requestVideoFrameCallback',
+        assertsWallClockBudget: false,
+        scenario: fruitScenarioText(),
+        fruitScene: {
+          label: 'playable scene while the vision worker is in flight',
+          durationMs: sampleMs,
+          steadySkipMs: 1_000,
+          ...publicResult(fruit.result),
+        },
+      };
+      console.log(JSON.stringify(report, null, 2));
+      return;
+    }
     const before = await measureOnce(pageUrl, { runtime: 'main', durationMs: sampleMs, steadySkipMs: 0 });
     const after = await measureOnce(pageUrl, { runtime: 'worker', durationMs: sampleMs, steadySkipMs: 0 });
     const soak = await measureOnce(pageUrl, { runtime: 'worker', durationMs: soakMs, steadySkipMs: 5_000 });
@@ -322,6 +373,16 @@ function publicResult(result) {
     rafFrames: result.rafFrames,
     webglDraws: result.webglDraws,
     graphics: result.graphics,
+    visualScene: result.visualScene,
+    renderSimulation: result.renderSimulation,
+    sceneFrames: result.sceneFrames,
+    framesWithActiveFruit: result.framesWithActiveFruit,
+    framesWithHitFeedback: result.framesWithHitFeedback,
+    framesWithFruitAndFeedback: result.framesWithFruitAndFeedback,
+    framesWithVisionInFlight: result.framesWithVisionInFlight,
+    maxFruitShown: result.maxFruitShown,
+    maxSplitPairsShown: result.maxSplitPairsShown,
+    canvas: result.canvas,
   };
 }
 

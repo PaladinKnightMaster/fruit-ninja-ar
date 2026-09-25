@@ -208,6 +208,9 @@ async function enableCamera(
       }
       showCameraStatus(controls.status, cameraErrorMessage(error));
     },
+    onVisionError: (error) => {
+      showCameraStatus(controls.status, visionErrorMessage(error));
+    },
   });
 
   try {

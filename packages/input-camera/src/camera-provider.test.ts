@@ -32,3 +32,174 @@ describe('camera pointer quality', () => {
     });
   });
 });
+
+describe('camera vision failures', () => {
+  it('reports a detector init failure and rejects start', async () => {
+    const video = fakeVideo();
+    const seen: unknown[] = [];
+    const camera = createCameraPointerProvider({
+      tracking: tracking,
+      minSpeed: 0.001,
+      analyze: () => Promise.resolve(null),
+      prepare: () => Promise.reject(Object.assign(new Error('detector'), { code: 'model-load-failed' })),
+      parent: fakeParent(),
+      createVideo: () => video,
+      mediaDevices: {
+        getUserMedia: () => Promise.resolve({ getTracks: () => [fakeTrack()] } as unknown as MediaStream),
+      },
+      onVisionError: (error) => {
+        seen.push(error);
+      },
+    });
+
+    await expect(camera.start()).rejects.toMatchObject({ code: 'model-load-failed' });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ code: 'model-load-failed' });
+    expect(camera.getLatest()).toBeNull();
+    expect(camera.inputQuality().trackingTransitions).toBe(1);
+  });
+
+  it('turns an in-flight vision error into tracking state and onVisionError', async () => {
+    const video = fakeVideo();
+    const seen: unknown[] = [];
+    let frames = 0;
+    const camera = createCameraPointerProvider({
+      tracking: tracking,
+      minSpeed: 0.001,
+      analyze: () => {
+        frames += 1;
+        if (frames === 1) {
+          return Promise.resolve({
+            sourceTimestampMs: 40,
+            handPresent: true,
+            confidence: 0.9,
+            indexTip: { x: 0.2, y: 0.4 },
+          });
+        }
+        return Promise.reject(
+          Object.assign(new Error('unusable frame'), { code: 'malformed-result' }),
+        );
+      },
+      parent: fakeParent(),
+      createVideo: () => video,
+      mediaDevices: {
+        getUserMedia: () => Promise.resolve({ getTracks: () => [fakeTrack()] } as unknown as MediaStream),
+      },
+      onVisionError: (error) => {
+        seen.push(error);
+      },
+    });
+
+    await camera.start();
+    video.callbacks[0]?.(10, { presentationTime: 40 } as VideoFrameCallbackMetadata);
+    await flush();
+    expect(camera.getLatest()).toMatchObject({
+      trackingState: 'tracked',
+      slashActive: false,
+      continuous: false,
+    });
+
+    video.callbacks[1]?.(20, { presentationTime: 80 } as VideoFrameCallbackMetadata);
+    await flush();
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ code: 'malformed-result' });
+    expect(camera.getLatest()).toMatchObject({
+      trackingState: 'temporarily-lost',
+      slashActive: false,
+      continuous: false,
+    });
+  });
+});
+
+const tracking = {
+  minConfidence: 0.5,
+  temporaryLossMs: 150,
+  maxContinuousGapMs: 100,
+  mirrorX: false,
+};
+
+function flush(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
+interface FakeTrack {
+  stop(): void;
+  addEventListener(type: string, listener: () => void): void;
+  removeEventListener(type: string, listener: () => void): void;
+}
+
+function fakeTrack(): FakeTrack {
+  return {
+    stop() {},
+    addEventListener() {},
+    removeEventListener() {},
+  };
+}
+
+interface FakeVideo {
+  muted: boolean;
+  autoplay: boolean;
+  playsInline: boolean;
+  hidden: boolean;
+  paused: boolean;
+  currentTime: number;
+  videoWidth: number;
+  videoHeight: number;
+  srcObject: MediaStream | null;
+  style: { cssText: string };
+  parentElement: HTMLElement | null;
+  callbacks: Array<(now: number, metadata: VideoFrameCallbackMetadata) => void>;
+  setAttribute(name: string, value: string): void;
+  play(): Promise<void>;
+  pause(): void;
+  requestVideoFrameCallback(callback: (now: number, metadata: VideoFrameCallbackMetadata) => void): number;
+  cancelVideoFrameCallback(handle: number): void;
+}
+
+function fakeVideo(): HTMLVideoElement {
+  const video: FakeVideo = {
+    muted: false,
+    autoplay: false,
+    playsInline: false,
+    hidden: false,
+    paused: true,
+    currentTime: 0,
+    videoWidth: 640,
+    videoHeight: 480,
+    srcObject: null,
+    style: { cssText: '' },
+    parentElement: null,
+    callbacks: [],
+    setAttribute() {},
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    },
+    pause() {
+      this.paused = true;
+    },
+    requestVideoFrameCallback(callback) {
+      this.callbacks.push(callback);
+      return this.callbacks.length;
+    },
+    cancelVideoFrameCallback() {},
+  };
+  return video as unknown as HTMLVideoElement;
+}
+
+function fakeParent(): HTMLElement {
+  const parent = {
+    appendChild(node: Node) {
+      (node as unknown as FakeVideo).parentElement = parent as unknown as HTMLElement;
+      return node;
+    },
+    removeChild(node: Node) {
+      (node as unknown as FakeVideo).parentElement = null;
+      return node;
+    },
+  };
+  return parent as unknown as HTMLElement;
+}

@@ -1,12 +1,41 @@
 # Phase 4 vision worker measurements
 
-Recorded 2026-09-25 from `pnpm measure:phase4` at commit `2ec8e5a`. These are observations, not a CI wall-clock budget. The script does not fail on a time threshold, and `pnpm test` does not run it.
+These are observations, not a CI wall-clock budget. The measure script does not fail on a time threshold, and `pnpm test` does not run it.
 
-No inference resolution or rate change was made. Capture still asks for ideal 640×480. Scheduling is still `requestVideoFrameCallback` with one analyze in flight and no frame queue. The pair below is the main-thread landmarker and the dedicated worker on that same scenario. It is not a resolution or rate tune.
+The visual record is the playable fruit scene below. The 20-second main-thread versus worker comparison and the 10-minute soak stay the 32×32 clear recorded at commit `2ec8e5a`. That clear's callback gap is the time between animation-callback entries. It is not the fruit scene's render-plus-simulation time.
 
-Median is the middle sample, or the mean of the two central samples when the count is even. p95 is the nearest rank `ceil(0.95 * n)`. Inference time is `detectForVideo` on that runtime. On the worker, the host times that call and sends `inferenceMs`. Input age is `performance.now()` when the observation returns, minus the frame's `sourceTimestampMs`.
+Median is the middle sample, or the mean of the two central samples when the count is even. p95 is the nearest rank `ceil(0.95 * n)`. On the fruit scene, render-plus-simulation time is the PlayCanvas `update` callback through `frameend`, after the WebGL2 draw. That callback calls `session.update` and does not await inference. Inference time is `detectForVideo` on that runtime. On the worker, the host times that call and sends `inferenceMs`. Input age is `performance.now()` when the observation returns, minus the frame's `sourceTimestampMs`.
 
-## Environment
+No inference resolution or rate change was made. Capture still asks for ideal 640×480. Scheduling is still `requestVideoFrameCallback` with one analyze in flight and no frame queue.
+
+## Visual record — playable fruit scene
+
+Recorded 2026-09-25 from `node packages/vision-mediapipe/scripts/measure-phase4.mjs --only=fruit --sample-ms=20000`. Worker path. The first 1 second is dropped. Percentiles are frames that draw active fruit or hit feedback while one vision analyze is in flight.
+
+| Field | Value |
+|---|---|
+| Device | Intel(R) Xeon(R) Processor x4, 16 GiB RAM |
+| OS | Ubuntu 24.04.4 LTS, linux 6.12.94+ x64 |
+| Browser | Chromium 153.0.8010.12 (HeadlessChrome) |
+| Viewport | 1280×720, device pixel ratio 1 |
+| Scene canvas | 1280×720 CSS and drawing buffer |
+| Capture | 640×480 (ideal and actual) |
+| Graphics | WebGL2, WebGL 2.0 (OpenGL ES 3.0 Chromium) |
+| Renderer | ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver) |
+| Vendor | Google Inc. (Google) |
+| Delegate | CPU, one hand |
+
+`WEBGL_debug_renderer_info` reports SwiftShader. This host does not report an integrated or discrete GPU.
+
+Scenario: hidden camera element, Chromium fake camera, no physical camera. Debug preview stays off. The video is not a game texture. The vision worker runs `detectForVideo` off the page thread, one analyze in flight, no frame queue. The PlayCanvas scene fills the viewport. The playable session auto-spawns fruit. A measurement slash crosses the left of the playfield so some fruit stay active while others show hit-feedback splits. The slash is input to the existing session. It does not change collision.
+
+| Metric | Samples | p50 | p95 | Min | Max |
+|---|---:|---:|---:|---:|---:|
+| Render + simulation | 920 | 0.300 ms | 0.800 ms | 0.100 ms | 4.400 ms |
+
+1206 scene frames were drawn. 1076 showed at least one active fruit (max 2). 81 showed hit feedback (max 1 split pair). 28 showed active fruit and a split pair together. 981 frames ran while a vision analyze was in flight. The 920 percentile samples are the steady frames that drew fruit or hit feedback during that in-flight window. 327 frames were submitted and 72 were skipped. Max overlap was 1. In flight at the end, after the camera stopped, was 0. Scene callback-gap p50 was 16.700 ms and p95 was 19.500 ms, with 0 gaps over 50 ms. That gap is the time between scene callbacks. The visual number is the render-plus-simulation row.
+
+## Comparison and soak environment
 
 | Field | Value |
 |---|---|
@@ -20,9 +49,9 @@ Median is the middle sample, or the mean of the two central samples when the cou
 | Vendor | Google Inc. (Google) |
 | Delegate | CPU, one hand |
 
-## Scenario
+## Comparison scenario
 
-Hidden camera element, Chromium fake camera, no physical camera. Debug preview stays off. The video is not a game texture. Each new video frame is scheduled with `requestVideoFrameCallback` and dropped while one analyze is in flight. A 32×32 WebGL2 canvas clears from `requestAnimationFrame` while vision runs. The animation interval is the time between callback entries, not the vsync timestamp argument. That callback does not await inference.
+Hidden camera element, Chromium fake camera, no physical camera. Debug preview stays off. The video is not a game texture. Each new video frame is scheduled with `requestVideoFrameCallback` and dropped while one analyze is in flight. A 32×32 WebGL2 canvas clears from `requestAnimationFrame` while vision runs. The animation interval is the time between callback entries, not the vsync timestamp argument. That callback does not await inference. This draw is the main-thread versus worker comparison and the soak. It is not the fruit-scene visual record above.
 
 The 20-second pair drops the first completed sample as warmup. The soak steady window drops the first 5 seconds.
 
