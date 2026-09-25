@@ -231,4 +231,19 @@ describe('@camera-slice/input-mouse', () => {
 
     expect(mouse.getLatest()?.position).toEqual({ x: 0.1, y: 0.5 });
   });
+
+  it('counts tracking transitions and zero mouse input age', async () => {
+    const mouse = provider();
+    await mouse.start();
+    mouse.pushClientSample({ clientX: 10, clientY: 20, timeStampMs: 100, inside: true });
+    mouse.pushClientSample({ clientX: 40, clientY: 20, timeStampMs: 120, inside: true });
+    mouse.pushClientSample({ clientX: 40, clientY: 20, timeStampMs: 140, inside: false });
+
+    expect(mouse.inputQuality()).toEqual({
+      inputAgeMedianMs: 0,
+      inputAgeP95Ms: 0,
+      sampleCount: 3,
+      trackingTransitions: 2,
+    });
+  });
 });

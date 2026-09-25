@@ -1,5 +1,6 @@
 import type { FruitState, PointerState } from '@camera-slice/contracts';
 import type { GameDebugCounters } from '@camera-slice/game-core';
+import type { InputQualitySnapshot } from '@camera-slice/input-core';
 import {
   countActiveFruit,
   debugVisualDefaultEnabled,
@@ -13,6 +14,7 @@ export interface DebugFrame {
   pointer: PointerState | null;
   fruits: readonly FruitState[];
   vision: DebugVisionStats | null;
+  quality: InputQualitySnapshot | null;
 }
 
 export interface DebugCanvasRecord {
@@ -103,6 +105,7 @@ export function mountDevelopmentDebug(parent: ParentNode, options?: DebugPanelOp
         pointer: frame.pointer,
         activeFruitCount: countActiveFruit(frame.fruits),
         vision: frame.vision,
+        quality: frame.quality,
       });
       const draw = (): void => {
         paintVisual(visual, debugVisualModel(true, frame.pointer, frame.fruits));

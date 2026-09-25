@@ -1,10 +1,15 @@
 import type { PointerProvider, PointerState, TrackingState } from '@camera-slice/contracts';
 import {
   copyPointerState,
+  createInputQualityTracker,
   defaultPointerDeriveConfig,
   derivePointerState,
 } from '@camera-slice/input-core';
-import type { NormalizedPointerObservation, PointerDeriveConfig } from '@camera-slice/input-core';
+import type {
+  InputQualitySnapshot,
+  NormalizedPointerObservation,
+  PointerDeriveConfig,
+} from '@camera-slice/input-core';
 import { clientPixelsToNormalizedGameplay } from './normalize';
 import type { MouseClientRect } from './normalize';
 
@@ -67,6 +72,8 @@ export interface MousePointerProvider extends PointerProvider {
   readonly kind: 'mouse';
   /** Publish one client-pixel sample. Returns null when the provider is stopped. */
   pushClientSample(sample: MouseClientSample): PointerState | null;
+  /** Median and p95 of `processedTimestampMs - sourceTimestampMs`, plus tracking transitions. */
+  inputQuality(): InputQualitySnapshot;
 }
 
 const insideEvents: readonly MousePointerEventType[] = ['pointerdown', 'pointermove', 'pointerup'];
@@ -90,6 +97,7 @@ export function createMousePointerProvider(
   const bindings: { type: MousePointerEventType; listener: (event: MousePointerEvent) => void }[] =
     [];
 
+  const quality = createInputQualityTracker();
   let started = false;
   let latest: PointerState | null = null;
 
@@ -127,6 +135,8 @@ export function createMousePointerProvider(
       return null;
     }
     latest = next;
+    quality.noteTrackingState(next.trackingState);
+    quality.recordAge(next.processedTimestampMs - next.sourceTimestampMs);
     emitTracking(previousTracking, next.trackingState);
     return copyPointerState(next);
   }
@@ -228,6 +238,9 @@ export function createMousePointerProvider(
     },
     pushClientSample(sample: MouseClientSample): PointerState | null {
       return apply(sample);
+    },
+    inputQuality(): InputQualitySnapshot {
+      return quality.snapshot();
     },
   };
 }

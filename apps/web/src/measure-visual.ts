@@ -88,6 +88,7 @@ const wholeDebug: DebugFrame = {
   pointer,
   fruits: [activeFruit],
   vision: null,
+  quality: null,
 };
 
 const slicedDebug: DebugFrame = {
@@ -95,6 +96,7 @@ const slicedDebug: DebugFrame = {
   pointer,
   fruits: [slicedFruit],
   vision: null,
+  quality: null,
 };
 
 type BurstPhase = 'whole' | 'sliced' | 'other';

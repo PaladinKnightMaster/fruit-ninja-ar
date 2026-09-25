@@ -104,4 +104,24 @@ describe('vision pointer processor', () => {
       slashActive: false,
     });
   });
+
+  it('records input age and tracking transitions from the existing timestamps', () => {
+    const processor = createVisionPointerProcessor({
+      tracking,
+      minSpeed: 0.001,
+      filter: { alpha: 1 },
+    });
+
+    processor.push(tip(100, 0.2, 0.5), 112);
+    processor.push(tip(120, 0.4, 0.5), 140);
+    processor.push(absent(140), 155);
+    processor.push(absent(300), 310);
+
+    expect(processor.inputQuality()).toEqual({
+      inputAgeMedianMs: 13.5,
+      inputAgeP95Ms: 20,
+      sampleCount: 4,
+      trackingTransitions: 3,
+    });
+  });
 });

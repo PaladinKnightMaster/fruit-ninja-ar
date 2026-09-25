@@ -12,6 +12,8 @@ export {
   defaultExponentialFilterConfig,
 } from './exponential-filter';
 export type { ExponentialFilterConfig, NormalizedGameplayFilter } from './exponential-filter';
+export { createInputQualityTracker, inputAgeSampleCapacity } from './input-quality';
+export type { InputQualitySnapshot, InputQualityTracker } from './input-quality';
 export { imageLandmarkToNormalizedGameplay } from './mirror';
 export type { ImageToGameplayOptions } from './mirror';
 export { createTrackingStateMachine } from './tracking-machine';

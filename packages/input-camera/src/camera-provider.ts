@@ -1,6 +1,6 @@
 import type { PointerState, TrackingConfig, TrackingState, VisionObservation } from '@camera-slice/contracts';
 import { createVisionPointerProcessor } from '@camera-slice/input-core';
-import type { ExponentialFilterConfig } from '@camera-slice/input-core';
+import type { ExponentialFilterConfig, InputQualitySnapshot } from '@camera-slice/input-core';
 import { createCameraCapture } from './camera-capture';
 import type { CameraCapture, CameraFrameCounts } from './camera-capture';
 import { CameraAdapterError } from './errors';
@@ -39,6 +39,8 @@ export interface CameraPointerProvider {
   pushObservation(observation: VisionObservation, processedTimestampMs?: number): PointerState | null;
   setDebugPreview(enabled: boolean): void;
   frameCounts(): CameraFrameCounts;
+  /** Median and p95 of `processedTimestampMs - sourceTimestampMs`, plus tracking transitions. */
+  inputQuality(): InputQualitySnapshot;
 }
 
 /**
@@ -226,6 +228,9 @@ export function createCameraPointerProvider(
     },
     frameCounts(): CameraFrameCounts {
       return capture?.frameCounts() ?? { submitted: 0, skipped: 0 };
+    },
+    inputQuality(): InputQualitySnapshot {
+      return processor.inputQuality();
     },
   };
   requestStop = () => {
