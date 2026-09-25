@@ -1,3 +1,3 @@
 # @camera-slice/input-replay
 
-Loads normalized pointer fixtures and plays them back deterministically, including speed and step controls for tests. Must not import MediaPipe, the camera, or the renderer.
+Replay `PointerProvider` (`createReplayPointerProvider`, `loadReplayFixture`). Loads timestamped normalized-game samples and steps them deterministically, with playback rate for clock-driven tests. Must not import game-core, MediaPipe, or the renderer.
