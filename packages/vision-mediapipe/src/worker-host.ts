@@ -52,7 +52,7 @@ export function attachIndexTipWorker(host: IndexTipWorkerHost, factory: WorkerDe
         host.postMessage({
           type: 'error',
           code: error instanceof VisionAdapterError ? error.code : 'model-load-failed',
-          message: 'Hand Landmarker could not be loaded.',
+          message: workerFailureMessage(error, 'Hand Landmarker could not be loaded.'),
         });
       }
       return;
@@ -105,6 +105,26 @@ function stamped(observation: VisionObservation, sourceTimestampMs: number): Vis
     next.indexTip = { x: observation.indexTip.x, y: observation.indexTip.y };
   }
   return next;
+}
+
+function workerFailureMessage(error: unknown, fallback: string): string {
+  const detail = errorDetail(error);
+  if (!detail || detail === fallback) {
+    return fallback;
+  }
+  return `${fallback} ${detail}`;
+}
+
+function errorDetail(error: unknown): string | null {
+  if (!(error instanceof Error)) {
+    return null;
+  }
+  const nested = error.cause instanceof Error ? error.cause.message : '';
+  const detail = nested || error.message;
+  if (!detail) {
+    return null;
+  }
+  return detail.slice(0, 300);
 }
 
 function closeBitmap(bitmap: ImageBitmap): void {

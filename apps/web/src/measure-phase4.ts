@@ -121,7 +121,7 @@ async function run(): Promise<void> {
   let maxQueueDepth = 0;
   let rafFrames = 0;
   let webglDraws = 0;
-  let lastRaf: number | null = null;
+  let lastCallbackMs: number | null = null;
   let sourceTimestampFinite = true;
   let measureStart = 0;
   let rafHandle = 0;
@@ -139,15 +139,19 @@ async function run(): Promise<void> {
     }
   }
 
-  function onRaf(now: number): void {
+  function onRaf(): void {
+    // `requestAnimationFrame`'s timestamp stays on the vsync even when the
+    // callback runs late. The gap between callback entry times shows whether
+    // inference blocked the thread that draws.
+    const started = performance.now();
     rafFrames += 1;
-    if (lastRaf !== null) {
-      const gap = now - lastRaf;
+    if (lastCallbackMs !== null) {
+      const gap = started - lastCallbackMs;
       if (Number.isFinite(gap) && gap >= 0) {
         rafIntervals.push(gap);
       }
     }
-    lastRaf = now;
+    lastCallbackMs = started;
     if (gl) {
       gl.clearColor(0.08, 0.09, 0.11, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -211,6 +215,12 @@ async function run(): Promise<void> {
   await sleep(durationMs);
   clearInterval(queueTimer);
   sampleQueue();
+  const previewHidden = video.hidden === true && video.style.cssText === '';
+  const frameWidth = video.videoWidth;
+  const frameHeight = video.videoHeight;
+  const counts = capture.frameCounts();
+  const graphics = readGraphics(gl);
+  await capture.stop();
 
   const drainUntil = performance.now() + 5_000;
   while (overlap > 0 && performance.now() < drainUntil) {
@@ -219,12 +229,6 @@ async function run(): Promise<void> {
   const inFlightAtEnd = overlap;
 
   cancelAnimationFrame(rafHandle);
-  const previewHidden = video.hidden === true && video.style.cssText === '';
-  const frameWidth = video.videoWidth;
-  const frameHeight = video.videoHeight;
-  const counts = capture.frameCounts();
-  const graphics = readGraphics(gl);
-  await capture.stop();
   await vision.stop();
   if (gl) {
     gl.getExtension('WEBGL_lose_context')?.loseContext();
@@ -292,8 +296,8 @@ function failureReason(result: Phase4MeasureSuccess): string | null {
   if (result.maxOverlap > 1 || result.maxQueueDepth > 1) {
     return `frame queue grew beyond one in flight (overlap ${result.maxOverlap}, depth ${result.maxQueueDepth})`;
   }
-  if (result.inFlightAtEnd > 1) {
-    return `in flight at end was ${result.inFlightAtEnd}`;
+  if (result.inFlightAtEnd !== 0) {
+    return `a frame was still in flight after the camera stopped (${result.inFlightAtEnd})`;
   }
   if (result.inputAge.samples < 1 || result.inference.samples < 1) {
     return `sample counts age=${result.inputAge.samples} inference=${result.inference.samples}`;

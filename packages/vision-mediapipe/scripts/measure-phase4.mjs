@@ -102,7 +102,7 @@ function scenarioText(runtime) {
     runtime === 'worker'
       ? 'the dedicated vision worker (detectForVideo on the worker, CPU delegate, one hand, one transferred bitmap)'
       : 'the main-thread Hand Landmarker (detectForVideo on the main thread, CPU delegate, one hand)';
-  return `Hidden camera element, fake Chromium camera, no physical camera. Each new video frame is scheduled with requestVideoFrameCallback and dropped while one analyze is in flight. No frame queue. Capture asks for ideal 640×480. Debug preview stays off. The video is not a game texture. A 32×32 WebGL2 canvas clears on requestAnimationFrame while vision runs. The render callback under test is that animation callback; it does not await inference. ${landmarker}. Wall-clock numbers are not a CI assertion.`;
+  return `Hidden camera element, fake Chromium camera, no physical camera. Each new video frame is scheduled with requestVideoFrameCallback and dropped while one analyze is in flight. No frame queue. Capture asks for ideal 640×480. Debug preview stays off. The video is not a game texture. A 32×32 WebGL2 canvas clears on requestAnimationFrame while vision runs. The animation interval is the time between callback entries, not the vsync timestamp. That callback does not await inference. ${landmarker}. Wall-clock numbers are not a CI assertion.`;
 }
 
 async function measureOnce(pageUrl, { runtime, durationMs, steadySkipMs }) {
