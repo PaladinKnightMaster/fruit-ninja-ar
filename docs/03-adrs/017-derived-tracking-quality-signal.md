@@ -31,12 +31,21 @@ Loss is concentrated in one region and is not uniform, so a single global
 probability threshold cannot express it. The tracker also flapped at 2.83 state
 transitions per second, with 20.2% of recorded time untracked.
 
-A real tracking-quality signal would be preferable. MediaPipe does not expose
-one. `HandLandmarkerResult` carries only `landmarks`, `worldLandmarks`,
-`handedness`, and the deprecated `handednesses`. `minTrackingConfidence`,
-`minHandPresenceConfidence`, and `minHandDetectionConfidence` are applied
-internally by the detector and never surfaced, so no confidence can be read out
-of the result.
+A real tracking-quality signal would be preferable. MediaPipe does not expose one
+as a single field. `HandLandmarkerResult` carries only `landmarks`,
+`worldLandmarks`, `handedness`, and the deprecated `handednesses`.
+`minTrackingConfidence`, `minHandPresenceConfidence`, and
+`minHandDetectionConfidence` are applied internally by the detector and never
+surfaced, so no aggregate confidence can be read out of the result.
+
+Two usable signals do exist inside the result and are not currently used:
+`visibility`, reported per landmark as the likelihood that landmark is visible in
+the image, and `worldLandmarks`, which give metric hand scale.
+
+The player also reported that tracking degrades when sitting back, not only when
+reaching down. A distant hand is small in frame, so per-landmark visibility drops
+and the fingertip spans few pixels. That is a resolution limit: no downstream
+filter can recover detail the capture never contained.
 
 A decision is required because the meaning of a contract field is currently
 misleading, and because the fix changes `contracts`.
@@ -47,15 +56,18 @@ Define `VisionObservation.confidence` as a **derived tracking-quality score** in
 `[0, 1]`, computed at the vision boundary from data the adapter does have:
 
 ```text
-quality = min(handednessScore, edgeProximity, scalePlausibility)
+quality = min(handednessScore, edgeProximity, tipVisibility, scalePlausibility)
 ```
 
 - `handednessScore` — the existing model-emitted probability, retained because
-  it is the only real probability available. It is one factor, not the whole
+  it is the only class probability available. It is one factor, not the whole
   signal.
 - `edgeProximity` — `1` when the index tip is inside a central tolerance band,
   falling linearly to `0` at the image border. Penalises the measured failure
-  region.
+  region, with an asymmetric lower edge above the dead zone.
+- `tipVisibility` — the per-landmark `visibility` the adapter does surface.
+  This is the direct observable for the far-hand case, where the hand is small
+  in frame and landmark visibility falls.
 - `scalePlausibility` — from `worldLandmarks`, the wrist-to-middle-finger-MCP
   span in metres is roughly 0.08–0.10 for an adult hand. Values far outside
   `[0.04, 0.16]` scale toward `0`, penalising a hand crowding the frame.
@@ -73,6 +85,11 @@ Map a comfortable sub-rectangle of the camera frame onto the full play area via
 an `activeRange` inset on `TrackingConfig`, with a larger bottom inset sized from
 the measured dead zone, so reaching the bottom of the screen does not require
 driving the hand to the frame edge.
+
+Raise requested capture resolution from 640×480 to 1280×720, because the
+far-hand failure is a resolution limit rather than a filtering limit. Treat this
+as the first change to measure, since it is the only one that can restore
+tracking at a comfortable distance and its cost is unknown until measured.
 
 ## Decision drivers
 
@@ -112,10 +129,12 @@ from one machine and one lighting setup. The scale term depends on
 ### Positive
 
 - The confidence field means something defensible.
-- A single signal covers both reported symptoms: edge loss and hand-crowding
-  loss.
+- A single signal covers all three reported failure modes: edge loss,
+  hand-crowding loss, and far-hand loss.
 - Hysteresis reduces transitions without loosening the gate.
 - The bottom of the play area becomes reachable from a comfortable position.
+- Higher capture resolution improves far-hand tracking for every consumer of the
+  frame, not only the quality score.
 
 ### Negative / tradeoffs
 
@@ -136,29 +155,39 @@ from one machine and one lighting setup. The scale term depends on
 - Do not treat the derived score as a probability in telemetry or docs.
 - Do not let `activeRange` reject points outside the rectangle. Clamp instead,
   so an overshoot never becomes an invalid observation.
+- Do not request maximum camera resolution. 1280×720 is a measured step with a
+  960×540 fallback, per the performance budget's guidance to increase
+  resolution only after measuring tracking quality.
 
 ## Validation
 
-Unit tests cover: central well-scaled hand scores equal to handedness; a
-frame-edge tip scores `0`; an implausible hand scale scores `0`; non-finite
-components score `0`; hysteresis keeps a tracked machine tracked at a score
-between the two thresholds but cannot acquire a searching one; the active
-rectangle maps its corners to `[0,1]²` and clamps outside points.
+Unit tests cover: central well-scaled fully-visible hand scores equal to
+handedness; a frame-edge tip scores `0`; an implausible hand scale scores `0`;
+low tip visibility scores `0`; non-finite components score `0`; hysteresis keeps
+a tracked machine tracked at a score between the two thresholds but cannot
+acquire a searching one; the active rectangle maps its corners to `[0,1]²` and
+clamps outside points.
 
 Measured on the baseline machine, before and after, same scenario:
 
 | Metric | Before | Target |
 |---|---:|---:|
 | Loss rate, y > 1.0 | 62.8% | below 15% |
+| Loss rate, center x, y ≥ 0.95 | 39.1% | below 15% |
 | Tracking transitions/sec | 2.83 | below 1.0 |
 | Untracked time share | 20.2% | below 8% |
 | Effective vision rate | 26.3 Hz | at least 20 Hz |
+| Inference time p95 | 43.6 ms | at most 55 ms |
 
 ## Revisit when
 
-- MediaPipe surfaces a real tracking or presence confidence in a future version.
+- MediaPipe surfaces a real aggregate tracking or presence confidence in a future
+  version, which would make `tipVisibility` and `scalePlausibility` unnecessary.
+- After-capture shows `tipVisibility` is near-constant and carries no
+  discriminating information, in which case it should be removed rather than kept
+  as decoration.
 - Controlled testing on more than one device shows the derived thresholds do not
-  transfer.
+  transfer, or shows 1280×720 is too costly on weaker hardware.
 - A user study shows the asymmetric `activeRange` insets are wrong for the
   target player population.
 

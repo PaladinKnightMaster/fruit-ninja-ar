@@ -30,8 +30,29 @@ loses the hand in roughly 3 of 5 frames. The top of the frame loses 1.4%.
 The current transform maps the whole camera frame onto the whole play area, so
 reaching the bottom of the screen requires driving the hand to the bottom edge of
 the field of view. That is the region where tracking is worst, so the effective
-reachable area is smaller than the mapping suggests. Leaning closer to compensate
-degrades the landmark model further, which is the reported "lose focus" symptom.
+reachable area is smaller than the mapping suggests.
+
+The player reported **both** failure directions, and they compound:
+
+1. Sitting back, the hand becomes small in frame and the fingertip stops being
+   tracked reliably. The player cannot play at a comfortable distance.
+2. Reaching down, the hand enters the dead bottom band and tracking collapses.
+
+These are not the same defect. Failure 1 is a resolution and hand-scale limit;
+failure 2 is a frame-region limit. Measuring only the pointer position cannot
+separate them, so the fix must address both, and the quality signal must be able
+to observe both.
+
+Loss at low y is not merely a reach problem. Restricting to rows with the tip in
+the horizontal center band (x 0.40–0.60) removes any left/right reach factor:
+
+| Subset | Rows | Not tracked | Loss rate |
+|---|---:|---:|---:|
+| Center x, all y | 1126 | 256 | 22.7% |
+| Center x, y ≥ 0.95 | 220 | 86 | **39.1%** |
+
+Loss rises from 22.7% to 39.1% at low y even with x held central, so the bottom
+band is genuinely worse rather than merely harder to reach.
 
 A second, independent defect: `VisionObservation.confidence` is populated from the
 handedness category score.
@@ -52,9 +73,11 @@ such signal can be read directly from `HandLandmarkerResult`, which carries only
 ## Goals
 
 1. A comfortable seated hand position can reach the whole play area.
-2. Tracking state does not flap during ordinary play.
-3. The confidence gate measures something meaningful about tracking quality.
-4. Before/after measurement is captured on one named machine.
+2. A comfortable seated hand position can also be *tracked* — the player is not
+   forced to lean in to keep the hand large enough for the model.
+3. Tracking state does not flap during ordinary play.
+4. The confidence gate measures something meaningful about tracking quality.
+5. Before/after measurement is captured on one named machine.
 
 ## Non-goals
 
@@ -104,17 +127,24 @@ a follow-up if post-change measurement still shows x is the harder axis.
 Replace the handedness score with a quality score derived from data the adapter
 does have, computed inside the vision worker where the landmarks live.
 
-`quality = min(handednessScore, edgeProximity, scalePlausibility)`
+`quality = min(handednessScore, edgeProximity, tipVisibility, scalePlausibility)`
 
-- `handednessScore` — kept, still the only model-emitted probability available.
+- `handednessScore` — kept, still the only model-emitted class probability
+  available.
 - `edgeProximity` — `1` when the index tip is inside the frame's central
-  tolerance band, falling linearly to `0` at the image border. The tolerance
-  band is a constant owned by `vision-mediapipe`, sized so its lower edge sits
+  tolerance band, falling linearly to `0` at the image border. The band is a
+  constant owned by `vision-mediapipe`, with an asymmetric lower edge placed
   above the measured dead zone.
+- `tipVisibility` — the `visibility` field MediaPipe reports per landmark. This
+  is a **per-landmark quality signal that the adapter does surface**, and it is
+  the direct observable for the "sat back and the hand got small" case. A small
+  hand yields low per-landmark visibility, so `min(visibility of landmarks 0..8)`
+  gives a cheap, model-derived far-hand penalty. The fingertip's own
+  `visibility` is the primary term.
 - `scalePlausibility` — from `worldLandmarks`, the wrist-to-middle-finger-MCP
   span in metres is roughly 0.08–0.10 for an adult hand. Values far outside
-  `[0.04, 0.16]` scale toward `0`, which penalises a hand crowding the frame,
-  the reported "had to play closer" case.
+  `[0.04, 0.16]` scale toward `0`, penalising a hand crowding the frame. This
+  covers the opposite extreme, the player leaning in too close.
 
 Non-finite input on any component yields `0`, which routes to the existing
 invalid-observation path in `derivePointerState`.
@@ -124,13 +154,13 @@ This changes the meaning of `VisionObservation.confidence` and requires an ADR.
 ### Boundary placement
 
 The score is computed in `vision-mediapipe`, not `input-core`. `input-core` must
-not import MediaPipe, and `worldLandmarks` is only readable inside the worker
-where the landmarker result exists. The active rectangle from change 1 is
-`TrackingConfig` owned by `input-core`, so `edgeProximity` deliberately does not
-reference it; it uses a local constant instead. The two stay independent:
-`input-core` maps the surviving samples, `vision-mediapipe` scores them. The
-constant is duplicated deliberately so no config field crosses the worker
-boundary.
+not import MediaPipe, and `worldLandmarks` and `visibility` are only readable
+inside the worker where the landmarker result exists. The active rectangle from
+change 1 is `TrackingConfig` owned by `input-core`, so `edgeProximity`
+deliberately does not reference it; it uses a local constant instead. The two
+stay independent: `input-core` maps the surviving samples, `vision-mediapipe`
+scores them. The constant is duplicated deliberately so no config field crosses
+the worker boundary.
 
 ### 3. Confidence hysteresis
 
@@ -147,6 +177,31 @@ transitions-per-second flapping observed in the baseline.
 `docs/02-architecture/05-tracking-state-machine.md` already authorises this:
 hysteresis is "a tuning strategy, not a required implementation." This change
 makes the doc's threshold language match the code.
+
+### 4. Raise inference resolution
+
+The far-hand failure is a resolution problem. Capture is requested at 640×480:
+
+```ts
+// packages/input-camera/src/camera-capture.ts
+const IDEAL_FRAME_WIDTH = 640;
+const IDEAL_FRAME_HEIGHT = 480;
+```
+
+A hand at a comfortable seated distance occupies a small fraction of that frame,
+so the fingertip is only a few pixels across and per-landmark visibility drops.
+No downstream filter recovers detail the capture never contained.
+
+Raise the requested capture size to 1280×720 and keep the 4:3-versus-play-area
+aspect note as a known follow-up. Inference cost rises, so this must be measured,
+not assumed. The performance budget already warns against requesting maximum
+resolution by default and says to measure tracking quality before increasing it;
+this is that measurement-driven increase, and 1280×720 is a moderate step rather
+than maximum.
+
+If p95 inference exceeds the budget or the effective vision rate falls below
+20 Hz, fall back to 960×540. The resolution becomes a named config constant so
+the fallback is one edit, not a code change.
 
 ## Contracts impact
 
@@ -188,8 +243,9 @@ camera frame ──▶ worker: detectForVideo
   clamp; mirror still inverts x after mapping; degenerate rect does not divide by
   zero.
 - `observation.test.ts` — quality is `0` for a hand at the frame edge, `0` for an
-  implausible hand scale, equals handedness when the hand is central and
-  well-scaled; non-finite components yield `0`.
+  implausible hand scale, `0` for low tip visibility, equals handedness when the
+  hand is central, well-scaled, and fully visible; non-finite components yield
+  `0`.
 - `tracking-machine.test.ts` — hysteresis: a score between `remainConfidence` and
   `enterConfidence` keeps a `tracked` machine `tracked` but cannot acquire a
   `searching` one.
@@ -206,15 +262,20 @@ Baseline is the existing capture. Machine: Windows 11, Chrome 148.0.7778.280
 | Metric | Before | Target after |
 |---|---:|---|
 | Loss rate, y > 1.0 | 62.8% | below 15% |
+| Loss rate, center x, y ≥ 0.95 | 39.1% | below 15% |
 | Loss rate, y < 0.25 | 1.4% | no regression |
 | Tracking transitions/sec | 2.83 | below 1.0 |
 | Untracked time share | 20.2% | below 8% |
 | Effective vision rate | 26.3 Hz | at least 20 Hz |
+| Inference time p95 | 43.6 ms | at most 55 ms |
 | Frame time p95 | 0.6 ms | no regression |
 | Input age p95 | 46.9 ms | no regression |
 
+The two low-y rows are separate: the first covers reach, the second covers
+genuine bottom-band tracking quality at central x.
+
 `pnpm boundaries`, `pnpm typecheck`, `lint`, `test`, and `build` all pass. One
-after-capture on the same machine, same scenario.
+after-capture on the same machine, same scenario, at 1280×720.
 
 ## Known limitations
 
@@ -223,15 +284,35 @@ after-capture on the same machine, same scenario.
 - The active rectangle is asymmetric by measurement, not by user research. If
   players report the top is now hard to reach, the insets are one-line config.
 - Miss rate is untouched by this work and remains a tuning question.
+- The baseline machine is a strong one: 28 hardware threads, 32 GB, integrated
+  Intel UHD 770. Inference cost at 1280×720 on a laptop or phone is unmeasured,
+  so the "comfortable distance" result is confirmed on desktop only.
 - The dead `below-min-speed` reject counter in `simulation.ts` is a separate
   finding, out of scope here, and should be fixed or removed before it misleads
   a later analysis.
 
 ## Risks
 
+- Raising capture resolution may push inference past the budget on weaker
+  hardware. Mitigation: 1280×720 is a named constant with a 960×540 fallback,
+  and p95 inference plus effective vision rate are in the measurement table. The
+  baseline machine has 28 cores and 32 GB, so it will not reveal a weak-device
+  regression; that gap is stated in Known limitations.
 - The derived score could gate out good tracking if the edge penalty is too
   aggressive. Mitigation: penalty is linear and the defaults are conservative.
+- `tipVisibility` may be near-constant in practice, making it inert. Mitigation:
+  the after-capture reports confidence distribution; if the term does not
+  discriminate, it is dropped rather than left in as decoration.
 - Hysteresis could mask genuine loss. Mitigation: `remainConfidence` is well
   below `enterConfidence`, and `temporaryLossMs` still applies.
 - Changing confidence semantics could invalidate the baseline comparison. The
   after-capture uses the same machine and scenario, so the comparison holds.
+
+## Ordering
+
+Change 4 (resolution) is the only one that can fix failure 1, and it is also the
+only one whose cost is unknown. Measure it first, in isolation, before building
+the quality signal on top of it. If 1280×720 restores far-hand tracking, the
+`tipVisibility` and `scalePlausibility` terms may prove unnecessary and the
+quality signal can stay small. If it does not, those terms carry the far-hand
+case.
