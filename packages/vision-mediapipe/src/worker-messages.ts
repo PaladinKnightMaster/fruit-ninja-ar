@@ -130,6 +130,16 @@ function readObservation(value: unknown): VisionObservation | null {
       observation.indexTip = { x: tip.x, y: tip.y };
     }
   }
+  if (
+    'tipVisibility' in value &&
+    typeof value.tipVisibility === 'number' &&
+    Number.isFinite(value.tipVisibility)
+  ) {
+    observation.tipVisibility = value.tipVisibility;
+  }
+  if ('handScaleM' in value && typeof value.handScaleM === 'number' && Number.isFinite(value.handScaleM)) {
+    observation.handScaleM = value.handScaleM;
+  }
   return observation;
 }
 

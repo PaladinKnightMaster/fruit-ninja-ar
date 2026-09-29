@@ -81,6 +81,59 @@ describe('vision worker host', () => {
     expect(closed).toBe(2);
   });
 
+  it('keeps tip visibility and hand scale when stamping the posted observation', async () => {
+    const posted: VisionWorkerResponse[] = [];
+    let listener: ((event: MessageEvent) => void) | null = null;
+    const host: IndexTipWorkerHost = {
+      postMessage(message) {
+        posted.push(message);
+      },
+      addEventListener(_type, next) {
+        listener = next;
+      },
+    };
+    attachIndexTipWorker(host, {
+      createDetector() {
+        return Promise.resolve({
+          detect() {
+            return {
+              sourceTimestampMs: 999,
+              handPresent: true,
+              confidence: 0.7,
+              indexTip: { x: 0.25, y: 0.5 },
+              tipVisibility: 0.66,
+              handScaleM: 0.08,
+            };
+          },
+          close() {},
+        });
+      },
+    });
+
+    listener?.({
+      data: { type: 'init', modelAssetPath: 'model', wasmBaseUrl: 'wasm', minConfidence: 0.5 },
+    } as MessageEvent);
+    await Promise.resolve();
+
+    listener?.({
+      data: {
+        type: 'frame',
+        sourceTimestampMs: 50,
+        bitmap: { close() {} },
+      },
+    } as MessageEvent);
+
+    const observation = posted.find((message) => message.type === 'observation');
+    expect(observation).toMatchObject({
+      type: 'observation',
+      observation: {
+        sourceTimestampMs: 50,
+        tipVisibility: 0.66,
+        handScaleM: 0.08,
+      },
+    });
+  });
+
   it('posts an error when the detector cannot be created', async () => {
     const posted: VisionWorkerResponse[] = [];
     let listener: ((event: MessageEvent) => void) | null = null;

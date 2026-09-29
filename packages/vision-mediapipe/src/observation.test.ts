@@ -38,4 +38,62 @@ describe('observationFromHandResult', () => {
       expect.objectContaining({ code: 'malformed-result' }),
     );
   });
+
+  it('reads tip visibility and hand scale from the landmarker payload', () => {
+    const landmarks = Array.from({ length: 21 }, () => ({
+      x: 0.5,
+      y: 0.5,
+      z: 0,
+      visibility: 0.9,
+    }));
+    const world = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0, visibility: 0.9 }));
+    world[0] = { x: 0, y: 0, z: 0, visibility: 0.9 };
+    world[9] = { x: 0, y: 0.09, z: 0, visibility: 0.9 };
+
+    const observation = observationFromHandResult(
+      {
+        landmarks: [landmarks],
+        worldLandmarks: [world],
+        handedness: [[{ score: 0.9, index: 0, categoryName: 'Right', displayName: 'Right' }]],
+      },
+      7,
+    );
+
+    expect(observation.tipVisibility).toBe(0.9);
+    expect(observation.handScaleM).toBeCloseTo(0.09, 5);
+  });
+
+  it('omits diagnostics when the payload carries no world landmarks', () => {
+    const landmarks = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.8 }));
+
+    const observation = observationFromHandResult(
+      {
+        landmarks: [landmarks],
+        handedness: [[{ score: 0.9, index: 0, categoryName: 'Right', displayName: 'Right' }]],
+      },
+      8,
+    );
+
+    expect(observation.tipVisibility).toBe(0.8);
+    expect(observation.handScaleM).toBeUndefined();
+  });
+
+  it('records a non-finite hand scale as absent rather than NaN', () => {
+    const landmarks = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.7 }));
+    const world = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: Number.NaN, visibility: 0.7 }));
+
+    const observation = observationFromHandResult(
+      {
+        landmarks: [landmarks],
+        worldLandmarks: [world],
+        handedness: [[{ score: 0.9, index: 0, categoryName: 'Right', displayName: 'Right' }]],
+      },
+      9,
+    );
+
+    // Absent means unmeasured, which is a different claim from measured zero.
+    expect(observation.handScaleM).toBeUndefined();
+    expect(observation).not.toHaveProperty('handScaleM', null);
+    expect(observation.handScaleM === undefined || Number.isFinite(observation.handScaleM)).toBe(true);
+  });
 });

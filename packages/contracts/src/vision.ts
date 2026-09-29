@@ -10,8 +10,21 @@ import type { NormalizedImageVec2 } from './coordinates';
 export interface VisionObservation {
   sourceTimestampMs: number;
   handPresent: boolean;
-  /** Detection confidence in [0, 1]. Zero when no hand is present. */
+  /**
+   * Derived tracking quality in [0, 1]. This is a heuristic score, not a
+   * probability, and not a detection confidence. See ADR-017.
+   */
   confidence: number;
   /** Index fingertip in normalized image coordinates. Absent when no tip is usable. */
   indexTip?: NormalizedImageVec2;
+  /**
+   * MediaPipe per-landmark visibility for the index tip, in [0, 1].
+   * Absent when the payload omits it. Absent means unmeasured, not zero.
+   */
+  tipVisibility?: number;
+  /**
+   * Wrist to middle-finger MCP span in metres, from `worldLandmarks`.
+   * Absent when world landmarks are missing or the span is not finite.
+   */
+  handScaleM?: number;
 }

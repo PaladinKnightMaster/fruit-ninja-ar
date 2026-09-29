@@ -187,6 +187,30 @@ describe('index tip worker client', () => {
     });
   });
 
+  it('keeps tip visibility and hand scale across the worker boundary', async () => {
+    const { vision, worker } = await startedClient();
+    const pending = vision.analyze(fakeVideo(), 55);
+    releaseBitmap();
+    await flush();
+
+    worker.emit({
+      type: 'observation',
+      inferenceMs: 6,
+      observation: {
+        sourceTimestampMs: 55,
+        handPresent: true,
+        confidence: 0.7,
+        indexTip: { x: 0.4, y: 0.6 },
+        tipVisibility: 0.66,
+        handScaleM: 0.08,
+      },
+    });
+
+    const observation = await pending;
+    expect(observation?.tipVisibility).toBe(0.66);
+    expect(observation?.handScaleM).toBeCloseTo(0.08, 5);
+  });
+
   it('rejects an in-flight frame when the worker reports an error', async () => {
     const { vision, worker } = await startedClient();
     const pending = vision.analyze(fakeVideo(), 40);
