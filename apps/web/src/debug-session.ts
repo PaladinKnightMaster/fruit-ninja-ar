@@ -621,7 +621,12 @@ function chronological(
 function copyRecordedConfig(config: DebugRecordedConfig | undefined): DebugRecordedConfig {
   if (!config) {
     return {
-      activeRange: { top: 0, right: 0, bottom: 0, left: 0 },
+      activeRange: {
+        top: Number.NaN,
+        right: Number.NaN,
+        bottom: Number.NaN,
+        left: Number.NaN,
+      },
       enterConfidence: Number.NaN,
       remainConfidence: Number.NaN,
       minConfidence: Number.NaN,

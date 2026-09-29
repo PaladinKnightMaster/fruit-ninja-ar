@@ -349,6 +349,11 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
           beginRound('camera');
         },
         () => {
+          // Every release path funnels here, including a mid-round stream end.
+          // Without this, a dead session's capture size would ride along on the
+          // report it is no longer producing frames for, and the next camera
+          // round would inherit it until its first analyzed frame.
+          grantedCaptureSize = null;
           if (phase === 'playing') {
             floatCameraRetry();
             return;
@@ -406,7 +411,9 @@ function readCaptureSize(): { width: number | null; height: number | null } {
   if (!granted) {
     return { width: null, height: null };
   }
-  return granted;
+  // A fresh object, so a caller cannot reach back into module state. The
+  // config snapshot is copied for the same reason.
+  return { width: granted.width, height: granted.height };
 }
 
 /** Tunables this round ran under, snapshotted with the recording. */

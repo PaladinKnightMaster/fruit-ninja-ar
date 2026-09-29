@@ -87,6 +87,10 @@ export function sample(
     speed,
     confidence: partial.confidence ?? 1,
     trackingState: partial.trackingState ?? 'tracked',
+    // These fixtures have no vision source, so the hand diagnostics are
+    // unmeasured. Null, never a zero, which would read as a real measurement.
+    tipVisibility: partial.tipVisibility ?? null,
+    handScaleM: partial.handScaleM ?? null,
     continuous: partial.continuous ?? true,
     slashActive: partial.slashActive ?? true,
   };

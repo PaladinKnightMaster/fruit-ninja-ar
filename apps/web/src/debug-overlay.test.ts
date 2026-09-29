@@ -39,6 +39,8 @@ function pointer(overrides: Partial<PointerState> = {}): PointerState {
     speed: 0.015,
     confidence: 0.9,
     trackingState: 'tracked',
+    tipVisibility: null,
+    handScaleM: null,
     continuous: true,
     slashActive: true,
     ...overrides,

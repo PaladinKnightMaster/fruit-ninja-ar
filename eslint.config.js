@@ -26,10 +26,11 @@ export default tseslint.config(
   eslint.configs.recommended,
   tseslint.configs.recommended,
   {
-    files: ['.cursor/hooks/**/*.mjs'],
+    files: ['.cursor/hooks/**/*.mjs', 'scripts/**/*.mjs'],
     languageOptions: {
       globals: {
         process: 'readonly',
+        URL: 'readonly',
       },
     },
   },

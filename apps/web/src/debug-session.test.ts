@@ -21,6 +21,8 @@ function pointer(overrides: Partial<PointerState> = {}): PointerState {
     speed: 0.01,
     confidence: 0.9,
     trackingState: 'tracked',
+    tipVisibility: null,
+    handScaleM: null,
     continuous: true,
     slashActive: true,
     ...overrides,
@@ -332,7 +334,11 @@ describe('debug session report', () => {
     const row = report?.timeline[0];
     expect(row?.tipVisibility).toBeNull();
     expect(row?.handScaleM).toBeNull();
-    expect(row?.tipVisibility).not.toBe(0);
+    // `toBeNull` above already rules out 0, and `not.toBe(0)` would also pass on
+    // undefined. Collapsing both to one sentinel also catches the field going
+    // missing entirely.
+    expect(row?.tipVisibility ?? 'missing').toBe('missing');
+    expect(row?.handScaleM ?? 'missing').toBe('missing');
   });
 
   it('embeds a defensive copy of the recorded config', () => {
@@ -370,10 +376,24 @@ describe('debug session report', () => {
     const report = recorder.build(baseInput(16));
 
     // The in-memory value is NaN so it cannot be confused with a real 0; the
-    // downloaded file is what downstream threshold work reads.
+    // downloaded file is what downstream threshold work reads. Every field of
+    // the absent config must be null, including the active-range edges, or a
+    // downstream task would size the inset from an invented zero.
     expect(report?.config.enterConfidence).toBeNaN();
+    expect(report?.config.activeRange.top).toBeNaN();
+    expect(report?.config.activeRange.right).toBeNaN();
+    expect(report?.config.activeRange.bottom).toBeNaN();
+    expect(report?.config.activeRange.left).toBeNaN();
     expect(report?.capture).toEqual({ width: null, height: null });
-    expect(JSON.parse(JSON.stringify(report)).config.enterConfidence).toBeNull();
+
+    const serialized = JSON.parse(JSON.stringify(report));
+    expect(serialized.config.enterConfidence).toBeNull();
+    expect(serialized.config.activeRange).toEqual({
+      top: null,
+      right: null,
+      bottom: null,
+      left: null,
+    });
   });
 });
 
