@@ -37,6 +37,10 @@ export interface NormalizedPointerObservation {
   trackingState: TrackingState;
   /** When true, this sample cannot form a slash segment. */
   forceDiscontinuous?: boolean;
+  /** Measured tip visibility. Absent means unmeasured, never a measured zero. */
+  tipVisibility?: number;
+  /** Measured wrist-to-middle-MCP span in metres. Absent means unmeasured. */
+  handScaleM?: number;
 }
 
 /**
@@ -123,6 +127,8 @@ export function derivePointerState(
     speed,
     confidence: Number.isFinite(observation.confidence) ? observation.confidence : 0,
     trackingState,
+    tipVisibility: finiteOrNull(observation.tipVisibility),
+    handScaleM: finiteOrNull(observation.handScaleM),
     continuous,
     slashActive,
   };
@@ -139,6 +145,8 @@ export function copyPointerState(state: PointerState): PointerState {
     speed: state.speed,
     confidence: state.confidence,
     trackingState: state.trackingState,
+    tipVisibility: state.tipVisibility,
+    handScaleM: state.handScaleM,
     continuous: state.continuous,
     slashActive: state.slashActive,
   };
@@ -146,6 +154,14 @@ export function copyPointerState(state: PointerState): PointerState {
 
 function isFiniteVec(value: NormalizedGameplayVec2): boolean {
   return Number.isFinite(value.x) && Number.isFinite(value.y);
+}
+
+/** Unmeasured and non-finite are both `null`, so a zero always means a real zero. */
+function finiteOrNull(value: number | undefined): number | null {
+  if (value === undefined || !Number.isFinite(value)) {
+    return null;
+  }
+  return value;
 }
 
 function copyVec(value: NormalizedGameplayVec2): NormalizedGameplayVec2 {

@@ -30,7 +30,7 @@ import {
   downloadDebugSessionReport,
   readDebugClientEnvironment,
 } from './debug-session';
-import type { DebugClientEnvironment, DebugInputMode, DebugSessionRecorder } from './debug-session';
+import type { DebugClientEnvironment, DebugInputMode, DebugRecordedConfig, DebugSessionRecorder } from './debug-session';
 import { advancePlayableFrame } from './playable-frame';
 import { cameraChoiceLabel, mouseChoiceLabel, resultsSummary } from './shell-flow';
 import type { ShellPhase } from './shell-flow';
@@ -39,6 +39,29 @@ const browserClock: GameClock = {
   nowMs(): number {
     return performance.now();
   },
+};
+
+/**
+ * Granted capture size, sampled from the live video element the camera
+ * provider hands to `analyze`. `getUserMedia` treats the width and height as
+ * ideal, so the browser may silently grant less than the constraint asked for.
+ * Recording the granted size is the only way that shows up in a session.
+ * Null before the first frame and for mouse rounds, which have no capture.
+ */
+let grantedCaptureSize: { width: number | null; height: number | null } | null = null;
+
+/**
+ * Confidence hysteresis and the active range land in Task B1 and B2. Until
+ * then the report records them as absent rather than as a made-up number, so a
+ * downloaded threshold is never read back as if it had been measured. B1 fills
+ * these in from the Task A4 derivation.
+ */
+const unrecordedConfidenceThresholds = Number.NaN;
+const unrecordedActiveRange = {
+  top: Number.NaN,
+  right: Number.NaN,
+  bottom: Number.NaN,
+  left: Number.NaN,
 };
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game');
@@ -190,6 +213,8 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         score: session.score(),
         spawnApexes: session.spawnApexes(),
         spawnApexAggregates: session.spawnApexAggregates(),
+        capture: readCaptureSize(),
+        config: recordedConfig(),
       });
       if (report) {
         downloadDebugSessionReport(report, browserDebugDownloadEnv());
@@ -206,6 +231,8 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         void camera?.stop();
         void vision?.stop();
         camera = null;
+        // A later round must not report the previous session's capture size.
+        grantedCaptureSize = null;
         vision = null;
         nodes.startCamera.textContent = cameraChoiceLabel;
       }
@@ -267,6 +294,9 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
           pointer: latest,
           activeFruitCount: countActiveFruit(session.fruits()),
           inputMode: selection.useCamera ? 'camera' : 'mouse',
+          ...(latest ? { confidence: latest.confidence } : {}),
+          ...(latest?.tipVisibility != null ? { tipVisibility: latest.tipVisibility } : {}),
+          ...(latest?.handScaleM != null ? { handScaleM: latest.handScaleM } : {}),
         });
         if (selection.useCamera && camera) {
           const counts = camera.frameCounts();
@@ -358,6 +388,40 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
   }
 }
 
+/**
+ * Remember the size the browser actually granted. Zero means the element has no
+ * decoded frame yet, which is unmeasured rather than a zero-pixel capture.
+ */
+function noteGrantedCaptureSize(video: HTMLVideoElement): void {
+  const { videoWidth: width, videoHeight: height } = video;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return;
+  }
+  grantedCaptureSize = { width, height };
+}
+
+/** Last granted capture size, or null when no camera frame has been analyzed. */
+function readCaptureSize(): { width: number | null; height: number | null } {
+  const granted = grantedCaptureSize;
+  if (!granted) {
+    return { width: null, height: null };
+  }
+  return granted;
+}
+
+/** Tunables this round ran under, snapshotted with the recording. */
+function recordedConfig(): DebugRecordedConfig {
+  return {
+    activeRange: { ...unrecordedActiveRange },
+    enterConfidence: unrecordedConfidenceThresholds,
+    remainConfidence: unrecordedConfidenceThresholds,
+    minConfidence: defaultGameConfig.tracking.minConfidence,
+    temporaryLossMs: defaultGameConfig.tracking.temporaryLossMs,
+    maxContinuousGapMs: defaultGameConfig.tracking.maxContinuousGapMs,
+    mirrorX: defaultGameConfig.tracking.mirrorX,
+  };
+}
+
 function currentEnvironment(): DebugClientEnvironment {
   const nav = navigator as Navigator & { deviceMemory?: number };
   const base = {
@@ -438,7 +502,12 @@ async function enableCamera(
     minSpeed: defaultGameConfig.slash.minSpeed,
     debugPreview,
     prepare: () => vision.start(),
-    analyze: (video, sourceTimestampMs) => vision.analyze(video, sourceTimestampMs),
+    analyze: (video, sourceTimestampMs) => {
+      // The provider already passes the live element, so the granted size is
+      // readable here without widening any package's public surface.
+      noteGrantedCaptureSize(video);
+      return vision.analyze(video, sourceTimestampMs);
+    },
     onError: (error) => {
       if (error.code === 'stream-ended') {
         streamEnded = true;

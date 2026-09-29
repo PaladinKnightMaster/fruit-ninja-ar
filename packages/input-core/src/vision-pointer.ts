@@ -75,7 +75,7 @@ export function createVisionPointerProcessor(
 
   function publish(
     position: NormalizedGameplayVec2,
-    observation: Pick<VisionObservation, 'sourceTimestampMs' | 'confidence'>,
+    observation: Pick<VisionObservation, 'sourceTimestampMs' | 'confidence' | 'tipVisibility' | 'handScaleM'>,
     decision: TrackingDecision,
     processedTimestampMs: number,
   ): PointerState | null {
@@ -85,6 +85,14 @@ export function createVisionPointerProcessor(
       confidence: observation.confidence,
       trackingState: decision.trackingState,
     };
+    // Absent means the vision adapter never measured it. A measured zero is a
+    // real value, so the two must not collapse into the same field.
+    if (observation.tipVisibility !== undefined) {
+      sample.tipVisibility = observation.tipVisibility;
+    }
+    if (observation.handScaleM !== undefined) {
+      sample.handScaleM = observation.handScaleM;
+    }
     if (decision.trackingState !== 'tracked' || decision.reacquired) {
       sample.forceDiscontinuous = true;
     }

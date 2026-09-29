@@ -75,6 +75,10 @@ function buildInput(overrides: Partial<DebugSessionBuildInput> = {}): DebugSessi
   };
 }
 
+function baseInput(nowMs: number): DebugSessionBuildInput {
+  return buildInput({ nowMs });
+}
+
 describe('debug session report', () => {
   it('keeps whole-round aggregates and a capped timeline with a spike, a late pointer, a loss, and a low toss', () => {
     const recorder = createDebugSessionRecorder({ timelineCapacity: 2, exactSampleLimit: 8 });
@@ -292,6 +296,84 @@ describe('debug session report', () => {
     expect(shell).toContain('import.meta.env.DEV');
     expect(shell).toContain('createDebugSessionRecorder');
     expect(shell).not.toContain('fetch(');
+  });
+
+  it('records confidence diagnostics per timeline row', () => {
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+    recorder.noteGameplay({
+      nowMs: 16,
+      pointer: null,
+      activeFruitCount: 0,
+      inputMode: 'camera',
+      confidence: 0.42,
+      tipVisibility: 0.71,
+      handScaleM: 0.083,
+    });
+    const report = recorder.build(baseInput(16));
+
+    const row = report?.timeline[0];
+    expect(row?.confidence).toBe(0.42);
+    expect(row?.tipVisibility).toBe(0.71);
+    expect(row?.handScaleM).toBe(0.083);
+  });
+
+  it('records absent diagnostics as null rather than zero', () => {
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+    recorder.noteGameplay({
+      nowMs: 16,
+      pointer: null,
+      activeFruitCount: 0,
+      inputMode: 'camera',
+    });
+    const report = recorder.build(baseInput(16));
+
+    const row = report?.timeline[0];
+    expect(row?.tipVisibility).toBeNull();
+    expect(row?.handScaleM).toBeNull();
+    expect(row?.tipVisibility).not.toBe(0);
+  });
+
+  it('embeds a defensive copy of the recorded config', () => {
+    const activeRange = { top: 0.06, right: 0.08, bottom: 0.22, left: 0.08 };
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+    const report = recorder.build({
+      ...baseInput(16),
+      config: {
+        activeRange,
+        enterConfidence: 0.55,
+        remainConfidence: 0.35,
+        minConfidence: 0.5,
+        temporaryLossMs: 150,
+        maxContinuousGapMs: 100,
+        mirrorX: true,
+      },
+    });
+
+    activeRange.bottom = 0.9;
+    expect(report?.config.activeRange.bottom).toBe(0.22);
+  });
+
+  it('records the capture size the browser actually granted', () => {
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+    const report = recorder.build({ ...baseInput(16), capture: { width: 1280, height: 720 } });
+
+    expect(report?.capture).toEqual({ width: 1280, height: 720 });
+  });
+
+  it('serializes an absent config as null rather than a fake zero threshold', () => {
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+    const report = recorder.build(baseInput(16));
+
+    // The in-memory value is NaN so it cannot be confused with a real 0; the
+    // downloaded file is what downstream threshold work reads.
+    expect(report?.config.enterConfidence).toBeNaN();
+    expect(report?.capture).toEqual({ width: null, height: null });
+    expect(JSON.parse(JSON.stringify(report)).config.enterConfidence).toBeNull();
   });
 });
 

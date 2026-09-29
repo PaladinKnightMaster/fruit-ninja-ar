@@ -760,6 +760,8 @@ function createMeasurementBlade(): { at(nowMs: number): PointerState } {
         speed,
         confidence: 1,
         trackingState: 'tracked',
+        tipVisibility: null,
+        handScaleM: null,
         continuous,
         slashActive: continuous && speed >= defaultGameConfig.slash.minSpeed,
       };

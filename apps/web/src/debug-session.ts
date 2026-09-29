@@ -50,6 +50,12 @@ export interface DebugTimelineSample {
   pointerX: number | null;
   pointerY: number | null;
   activeFruitCount: number;
+  /** Derived tracking quality for this sample. Null when unmeasured. */
+  confidence: number | null;
+  /** MediaPipe index-tip visibility. Null when unmeasured. */
+  tipVisibility: number | null;
+  /** Wrist to middle-MCP span in metres. Null when unmeasured. */
+  handScaleM: number | null;
 }
 
 export interface DebugClientEnvironment {
@@ -62,6 +68,17 @@ export interface DebugClientEnvironment {
   deviceMemoryGb: number | null;
 }
 
+/** Tunables a recorded round ran under. Copied defensively into the report. */
+export interface DebugRecordedConfig {
+  activeRange: { top: number; right: number; bottom: number; left: number };
+  enterConfidence: number;
+  remainConfidence: number;
+  minConfidence: number;
+  temporaryLossMs: number;
+  maxContinuousGapMs: number;
+  mirrorX: boolean;
+}
+
 export interface DebugSessionReport {
   schema: 'camera-slice.debug-session.v1';
   legend: {
@@ -72,6 +89,10 @@ export interface DebugSessionReport {
   };
   device: DebugClientEnvironment;
   viewport: { width: number; height: number; devicePixelRatio: number };
+  /** Actual capture size the browser granted. Null when it is not reachable. */
+  capture: { width: number | null; height: number | null };
+  /** Settings this round ran under, so the report describes itself. */
+  config: DebugRecordedConfig;
   graphicsBackend: string;
   inputMode: DebugInputMode;
   roundDurationMs: number;
@@ -122,6 +143,10 @@ export interface DebugGameplayNote {
   pointer: PointerState | null;
   activeFruitCount: number;
   inputMode: DebugInputMode;
+  /** Derived tracking quality. Absent until the provider forwards it. */
+  confidence?: number;
+  tipVisibility?: number;
+  handScaleM?: number;
 }
 
 export interface DebugVisionNote {
@@ -143,6 +168,10 @@ export interface DebugSessionBuildInput {
   spawnApexes: readonly SpawnApexRecord[];
   /** Whole-round counts. They cover spawns whose rows have left `spawnApexes`. */
   spawnApexAggregates: SpawnApexAggregates;
+  /** Actual capture size the browser granted. Verifies an ideal constraint took effect. */
+  capture?: { width: number | null; height: number | null };
+  /** Settings this round ran under, so the report describes itself. */
+  config?: DebugRecordedConfig;
 }
 
 export interface DebugSessionRecorderOptions {
@@ -306,6 +335,9 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
           pointerX: finiteOrNull(sample.pointer?.position.x),
           pointerY: finiteOrNull(sample.pointer?.position.y),
           activeFruitCount: finiteCount(sample.activeFruitCount),
+          confidence: finiteOrNull(sample.confidence),
+          tipVisibility: finiteOrNull(sample.tipVisibility),
+          handScaleM: finiteOrNull(sample.handScaleM),
         },
       };
     },
@@ -389,6 +421,11 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
         },
         device: input.environment,
         viewport: input.viewport,
+        capture: {
+          width: input.capture ? input.capture.width : null,
+          height: input.capture ? input.capture.height : null,
+        },
+        config: copyRecordedConfig(input.config),
         graphicsBackend: input.graphicsBackend,
         inputMode,
         roundDurationMs: nonNegative(input.nowMs - input.roundStartedAtMs),
@@ -574,6 +611,39 @@ function chronological(
     }
   }
   return rows;
+}
+
+/**
+ * Copy so a later mutation of the live config cannot change what a downloaded
+ * file means. An absent config records `NaN`, which `JSON.stringify` writes as
+ * `null`. That keeps "not recorded" distinct from a real threshold of `0`.
+ */
+function copyRecordedConfig(config: DebugRecordedConfig | undefined): DebugRecordedConfig {
+  if (!config) {
+    return {
+      activeRange: { top: 0, right: 0, bottom: 0, left: 0 },
+      enterConfidence: Number.NaN,
+      remainConfidence: Number.NaN,
+      minConfidence: Number.NaN,
+      temporaryLossMs: Number.NaN,
+      maxContinuousGapMs: Number.NaN,
+      mirrorX: false,
+    };
+  }
+  return {
+    activeRange: {
+      top: config.activeRange.top,
+      right: config.activeRange.right,
+      bottom: config.activeRange.bottom,
+      left: config.activeRange.left,
+    },
+    enterConfidence: config.enterConfidence,
+    remainConfidence: config.remainConfidence,
+    minConfidence: config.minConfidence,
+    temporaryLossMs: config.temporaryLossMs,
+    maxContinuousGapMs: config.maxContinuousGapMs,
+    mirrorX: config.mirrorX,
+  };
 }
 
 function copyApexAggregates(aggregates: SpawnApexAggregates): SpawnApexAggregates {

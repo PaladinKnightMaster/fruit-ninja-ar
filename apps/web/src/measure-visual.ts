@@ -34,6 +34,8 @@ const pointer: PointerState = {
   speed: 0.02,
   confidence: 1,
   trackingState: 'tracked',
+  tipVisibility: null,
+  handScaleM: null,
   continuous: true,
   slashActive: true,
 };
