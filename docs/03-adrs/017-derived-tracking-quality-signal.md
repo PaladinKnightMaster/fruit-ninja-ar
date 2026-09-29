@@ -91,6 +91,24 @@ far-hand failure is a resolution limit rather than a filtering limit. Treat this
 as the first change to measure, since it is the only one that can restore
 tracking at a comfortable distance and its cost is unknown until measured.
 
+### Threshold values are not decided by this ADR
+
+The numeric thresholds referenced here — the active-range insets, the two
+hysteresis thresholds, and the hand-scale plausibility band — are **not fixed by
+this record and must not be treated as decided.** They are starting estimates
+from one machine and one lighting setup, and the recorded debug session does not
+yet capture the confidence distribution they depend on.
+
+Instrumentation lands first: the recorded session gains per-row confidence,
+per-landmark tip visibility, measured hand scale, actual capture size, and a
+snapshot of the config the round ran under. Thresholds are then derived from
+that observed distribution, using the 10th percentile of confidence while
+tracked for the hysteresis floor.
+
+This ordering is deliberate. The confidence gate, the hysteresis pair, and the
+scale band all decide whether a frame is usable, so a value chosen without the
+distribution is a guess that silently determines playability.
+
 ## Decision drivers
 
 - The confidence gate must reflect tracking quality, not hand identity.
@@ -150,14 +168,18 @@ from one machine and one lighting setup. The scale term depends on
 
 - Do not reintroduce handedness as the sole confidence signal.
 - Do not move quality computation into `input-core`; that would require
-  importing MediaPipe types there.
-- Do not widen `temporaryLossMs` to hide flapping. Fix the gate instead.
+  importing MediaPipe types there.- Do not widen `temporaryLossMs` to hide flapping. Fix the gate instead.
 - Do not treat the derived score as a probability in telemetry or docs.
 - Do not let `activeRange` reject points outside the rectangle. Clamp instead,
   so an overshoot never becomes an invalid observation.
 - Do not request maximum camera resolution. 1280×720 is a measured step with a
   960×540 fallback, per the performance budget's guidance to increase
   resolution only after measuring tracking quality.
+- Do not commit threshold values before the instrumentation capture exists. An
+  unmeasured threshold is a guess that decides playability.
+- Do not record a missing measurement as `0`. Null and zero are different
+  claims, and conflating them corrupts the distribution the thresholds are
+  derived from.
 
 ## Validation
 
