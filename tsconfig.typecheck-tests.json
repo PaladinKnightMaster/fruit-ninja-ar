@@ -30,6 +30,7 @@
   "include": [
     "packages/*/src/**/*.test.ts",
     "packages/*/test/**/*.ts",
+    "packages/*/scripts/**/*.ts",
     "apps/*/src/**/*.test.ts",
     "tests/**/*.test.ts"
   ],
