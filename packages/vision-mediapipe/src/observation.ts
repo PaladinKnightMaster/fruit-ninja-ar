@@ -48,7 +48,7 @@ export function observationFromHandResult(
   if (visibility !== undefined) {
     observation.tipVisibility = visibility;
   }
-  const scale = handScaleM(result, hand.length);
+  const scale = handScaleM(result);
   if (scale !== undefined) {
     observation.handScaleM = scale;
   }
@@ -126,32 +126,48 @@ function tipVisibility(hand: unknown[]): number | undefined {
  * The span is a scale, not a position, so it is a stable proxy for how close
  * the hand is to the camera. Absent when it cannot be measured.
  */
-function handScaleM(result: unknown, handLength: number): number | undefined {
-  if (handLength < HAND_LANDMARK_COUNT) {
-    return undefined;
-  }
+function handScaleM(result: unknown): number | undefined {
   const world = readWorldLandmarks(result);
   if (!world) {
     return undefined;
   }
   const hand = world[0];
-  if (!Array.isArray(hand)) {
+  if (!Array.isArray(hand) || hand.length < HAND_LANDMARK_COUNT) {
     return undefined;
   }
   const wrist = hand[WRIST_LANDMARK];
   const mcp = hand[MIDDLE_FINGER_MCP_LANDMARK];
-  if (
-    typeof wrist !== 'object' || wrist === null || !('x' in wrist) || !('y' in wrist) || !('z' in wrist) ||
-    typeof mcp !== 'object' || mcp === null || !('x' in mcp) || !('y' in mcp) || !('z' in mcp)
-  ) {
+  if (!isFinitePoint(wrist) || !isFinitePoint(mcp)) {
     return undefined;
   }
   const span = Math.hypot(
-    Number(mcp.x) - Number(wrist.x),
-    Number(mcp.y) - Number(wrist.y),
-    Number(mcp.z) - Number(wrist.z),
+    mcp.x - wrist.x,
+    mcp.y - wrist.y,
+    mcp.z - wrist.z,
   );
   return Number.isFinite(span) ? span : undefined;
+}
+
+/**
+ * A world landmark with finite `x`, `y`, and `z`.
+ * Deliberately not `Number(...)`: `Number(null)` is 0 and `Number("0.09")` is
+ * 0.09, so a coercive reader would report a measured scale for a malformed
+ * payload instead of reporting it unmeasured.
+ */
+function isFinitePoint(
+  point: unknown,
+): point is { x: number; y: number; z: number } {
+  if (
+    typeof point !== 'object' || point === null ||
+    !('x' in point) || !('y' in point) || !('z' in point)
+  ) {
+    return false;
+  }
+  const { x, y, z } = point as { x: unknown; y: unknown; z: unknown };
+  return (
+    typeof x === 'number' && typeof y === 'number' && typeof z === 'number' &&
+    Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)
+  );
 }
 
 function readWorldLandmarks(result: unknown): unknown[] | null {

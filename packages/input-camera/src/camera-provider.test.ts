@@ -1,5 +1,107 @@
-import { describe, expect, it } from 'vitest';
+import type { PointerState, VisionObservation } from '@camera-slice/contracts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCameraPointerProvider } from './camera-provider';
+
+/**
+ * `PointerState` carries gameplay input only, so the rebuilt observation is not
+ * visible on the provider's public surface. The spy records what actually
+ * reaches the processor, which is where `withFrameTime` output lands. It wraps
+ * the real processor, so every other test in this file behaves as before.
+ */
+const pushed: VisionObservation[] = [];
+
+vi.mock('@camera-slice/input-core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@camera-slice/input-core')>();
+  return {
+    ...actual,
+    createVisionPointerProcessor(options: Parameters<typeof actual.createVisionPointerProcessor>[0]) {
+      const real = actual.createVisionPointerProcessor(options);
+      return {
+        ...real,
+        push(observation: VisionObservation, processedTimestampMs: number): PointerState | null {
+          pushed.push(observation);
+          return real.push(observation, processedTimestampMs);
+        },
+      };
+    },
+  };
+});
+
+afterEach(() => {
+  pushed.length = 0;
+});
+
+describe('camera vision diagnostics', () => {
+  it('keeps tip visibility and hand scale on the live camera path', async () => {
+    const video = fakeVideo();
+    const camera = createCameraPointerProvider({
+      tracking: tracking,
+      minSpeed: 0.001,
+      nowMs: () => 500,
+      analyze: () =>
+        Promise.resolve({
+          sourceTimestampMs: 40,
+          handPresent: true,
+          confidence: 0.9,
+          indexTip: { x: 0.2, y: 0.4 },
+          tipVisibility: 0.66,
+          handScaleM: 0.08,
+        }),
+      parent: fakeParent(),
+      createVideo: () => video,
+      mediaDevices: {
+        getUserMedia: () => Promise.resolve({ getTracks: () => [fakeTrack()] } as unknown as MediaStream),
+      },
+    });
+
+    await camera.start();
+    video.callbacks[0]?.(10, { presentationTime: 40 } as VideoFrameCallbackMetadata);
+    await flush();
+
+    // The frame time is still re-stamped from the frame, not from the analysis.
+    expect(pushed).toHaveLength(1);
+    expect(pushed[0]).toEqual({
+      sourceTimestampMs: 40,
+      handPresent: true,
+      confidence: 0.9,
+      indexTip: { x: 0.2, y: 0.4 },
+      tipVisibility: 0.66,
+      handScaleM: 0.08,
+    });
+    expect(camera.getLatest()).toMatchObject({ trackingState: 'tracked' });
+  });
+
+  it('keeps a measured zero visible and an unmeasured scale absent', async () => {
+    const video = fakeVideo();
+    const camera = createCameraPointerProvider({
+      tracking: tracking,
+      minSpeed: 0.001,
+      analyze: () =>
+        Promise.resolve({
+          sourceTimestampMs: 40,
+          handPresent: true,
+          confidence: 0.9,
+          indexTip: { x: 0.2, y: 0.4 },
+          tipVisibility: 0,
+        }),
+      parent: fakeParent(),
+      createVideo: () => video,
+      mediaDevices: {
+        getUserMedia: () => Promise.resolve({ getTracks: () => [fakeTrack()] } as unknown as MediaStream),
+      },
+    });
+
+    await camera.start();
+    video.callbacks[0]?.(10, { presentationTime: 40 } as VideoFrameCallbackMetadata);
+    await flush();
+
+    // A measured zero tip visibility must survive as 0 rather than vanish.
+    expect(pushed[0]).toMatchObject({ tipVisibility: 0 });
+    // A hand scale that was never measured must stay absent, never become 0.
+    expect(pushed[0]).not.toHaveProperty('handScaleM');
+    expect(pushed[0]?.handScaleM).toBeUndefined();
+  });
+});
 
 describe('camera pointer quality', () => {
   it('reports input age as processed time minus source time', async () => {
