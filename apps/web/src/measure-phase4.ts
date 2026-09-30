@@ -28,12 +28,19 @@ const REQUESTED_CAPTURE = captureVideoConstraints();
 const CAPTURE_IDEAL_WIDTH = idealOf(REQUESTED_CAPTURE.width);
 const CAPTURE_IDEAL_HEIGHT = idealOf(REQUESTED_CAPTURE.height);
 
-/** `ConstrainULong` is `number | ConstrainULongRange`, so only a range carries `ideal`. */
+/**
+ * `ConstrainULong` is `number | ConstrainULongRange`, so only a range carries
+ * `ideal`.
+ *
+ * A missing `ideal` throws rather than reporting `0`. A `0` here would land in
+ * a performance report as a plausible-looking capture size, and a fabricated
+ * measurement is worse than a failed measurement.
+ */
 function idealOf(constraint: MediaTrackConstraints['width']): number {
   if (typeof constraint === 'object' && constraint !== null && 'ideal' in constraint) {
     return constraint.ideal;
   }
-  return 0;
+  throw new Error('Camera capture constraint carries no ideal size to report.');
 }
 
 interface TimingSummary {

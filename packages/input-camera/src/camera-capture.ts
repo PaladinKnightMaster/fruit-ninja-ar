@@ -3,8 +3,12 @@ import { CameraAdapterError, cameraErrorFromUnknown } from './errors';
 /**
  * Requested capture size. A hand at a comfortable seated distance is small in
  * frame, so 640x480 left the fingertip only a few pixels across and per-landmark
- * visibility low. 1280x720 is a measured step, not a maximum; 960x540 is the
- * documented fallback if inference cost is unacceptable.
+ * visibility low.
+ *
+ * 1280x720 is a REQUEST, not a verified setting. Whether the browser grants it,
+ * and what it costs in inference time, is unmeasured until a debug session is
+ * recorded at this size. 960x540 is the intended fallback if measured inference
+ * p95 exceeds its budget.
  */
 const IDEAL_FRAME_WIDTH = 1280;
 const IDEAL_FRAME_HEIGHT = 720;
