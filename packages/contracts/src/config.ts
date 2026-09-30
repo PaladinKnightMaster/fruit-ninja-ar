@@ -6,7 +6,8 @@ export interface TrackingConfig {
   /** Minimum confidence required to treat an observation as tracked. Range [0, 1]. */
   minConfidence: number;
   /**
-   * Confidence required to acquire `tracked`. At or above `remainConfidence`.
+   * Confidence required to acquire `tracked`. At or above `remainConfidence`,
+   * so a score too weak to keep an established hand cannot start one.
    *
    * Fallback: `minConfidence` while this value is non-finite, so a partially
    * filled config keeps the previous single-threshold behaviour instead of
