@@ -73,18 +73,24 @@ Consequence: the far-hand term the plan assigned to `tipVisibility` does not
 exist. Either capture resolution alone fixes the far-hand case, or it needs a
 different signal.
 
-### 2. `handScaleM` is real, and the assumed band is wrong
+### 2. `handScaleM` is real; the low rows are a collapse, not a distant hand
 
 The unit concern is resolved: median `0.0963 m` matches an adult hand, so
 `worldLandmarks` are in metres and the ADR-017 figures were right.
 
-The band was not. Observed p25–p75 is `0.0922–0.0995`, with **100 of 2598 rows
-below the assumed `0.04 m` floor** and none above `0.16 m`. That floor would have
-scored real tracking as `0`.
+The observed p25–p75 is `0.0922–0.0995`, with **100 of 2598 rows below the
+assumed `0.04 m` floor** and none above `0.16 m`. That floor would have scored
+real tracking as `0`.
 
-Revised band from measurement: `0.070` to `0.160`. The 100 low rows are the
-interesting ones — a small or partly-occluded hand, which is plausibly the
-far-hand case the player reported. They must be scored, not discarded.
+The 100 low rows are **not** a far-hand signal. They occupy a single 1.7-second
+window (`t` 51.06–52.76 s) at one fixed position (`pointerX` 0.47–0.49,
+`pointerY` 0.92) while the state was `tracked` throughout. One stationary
+position for 1.7 s is a landmark collapse in which the wrist or MCP joints
+dropped out, not a person moving their hand away from the camera.
+
+Revised band from measurement: `0.070` to `0.160`. The low rows are a failure
+mode worth scoring down, and 0.070 keeps them inside plausibility rather than
+zeroing them.
 
 ### 3. Confidence never drops while tracked, so the gate is not the problem
 
@@ -141,12 +147,27 @@ of by the frame edge.
 
 - One machine, one browser, one lighting setup, one player. These are starting
   values, not a validated set.
+- **The far-hand case was not tested.** The player reported using the same seated
+  distance for both captures, so the "too far to track" complaint has no
+  measurement behind it. `tipVisibility`, the signal the plan had assigned to it,
+  is inert. Nothing in this document shows that the far-hand problem is fixed,
+  and nothing shows it is unfixed. It is untested.
 - The machine is strong (28 threads, 32 GB, integrated UHD 770). Inference cost at
   1280×720 on a laptop or phone is unmeasured. The 960×540 fallback stays.
 - The two captures are 70 s and 58 s. Long enough to be indicative, short enough
   that per-band counts in the sparse bands are small — the `y 1.00–1.25` band has
   142 rows after, so its 72.5% carries real uncertainty.
-- No far-hand scenario was captured. The player was asked to sit back; whether
-  that happened is unverified from the data.
-- `handScaleM` being below 0.04 m on 100 rows is unexplained. It may be the
-  far-hand case, or partial occlusion. It needs a labelled capture to distinguish.
+- `handScaleM` below 0.04 m for 100 rows is attributed to a landmark collapse from
+  a single 1.7 s window, based on their position and duration. A labelled capture
+  would confirm it.
+
+## What must be tested before the far-hand claim
+
+A capture with the player seated further back, at a distance where the hand is
+clearly smaller, compared against this one. Without it, PR B can fix the bottom
+dead zone and the flapping, but cannot be said to fix "too far to track."
+
+If that capture still loses tracking at distance, `tipVisibility` being inert
+leaves no working observable for a distant hand, and the options are a different
+model or a different pointer source. That is a larger decision than PR B and
+would need its own ADR.
