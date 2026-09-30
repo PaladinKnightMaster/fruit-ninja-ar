@@ -28,8 +28,8 @@ function simulation(): GameSimulation {
         temporaryLossMs: 150,
         maxContinuousGapMs: 100,
         mirrorX: false,
-        // game-core never reads this; a zero keeps the seeded simulation
-        // output identical to the pre-active-range baseline.
+        // Identity inset, and inert here. game-core never reads this field, so
+        // it only needs to satisfy `TrackingConfig`.
         activeRange: { top: 0, right: 0, bottom: 0, left: 0 },
       },
       pointerFilter: {},

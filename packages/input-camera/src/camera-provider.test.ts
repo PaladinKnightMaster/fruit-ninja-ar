@@ -218,8 +218,9 @@ const tracking = {
   temporaryLossMs: 150,
   maxContinuousGapMs: 100,
   mirrorX: false,
-  // Identity inset, so the image tips pushed below keep landing where this
-  // file's expectations say they do.
+  // This path does run the image -> gameplay transform, so the inset is
+  // load-bearing here: identity keeps the image tips pushed below landing on
+  // the positions this file expects.
   activeRange: { top: 0, right: 0, bottom: 0, left: 0 },
 };
 

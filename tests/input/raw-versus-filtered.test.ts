@@ -20,8 +20,10 @@ const tracking = {
   temporaryLossMs: 150,
   maxContinuousGapMs: 100,
   mirrorX: false,
-  // Identity inset, so the hand-authored image samples below keep the
-  // coordinates and RMS figures this file asserts.
+  // This path does run the image -> gameplay transform, so the inset is
+  // load-bearing here: identity keeps the hand-authored image samples landing
+  // on the coordinates and RMS figures this file asserts. A real inset would
+  // rescale them.
   activeRange: { top: 0, right: 0, bottom: 0, left: 0 },
 };
 

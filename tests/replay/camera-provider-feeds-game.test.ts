@@ -9,9 +9,9 @@ import { createCameraPointerProvider } from '../../packages/input-camera/src/ind
 import { describe, expect, it } from 'vitest';
 
 /**
- * Identity active range. The tips below are pushed in image space and the
- * expected positions assume the whole frame maps to the play area, so the
- * inset must not rescale them.
+ * Identity active range, and load-bearing here: this path pushes image-space
+ * tips through the transform, so a real inset would rescale them away from
+ * the expected positions.
  */
 const tracking = {
   minConfidence: 0.5,
