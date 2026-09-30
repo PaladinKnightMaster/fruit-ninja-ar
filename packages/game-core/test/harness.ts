@@ -12,6 +12,8 @@ export function gameplayConfig(
   return {
     tracking: {
       minConfidence: 0.5,
+      enterConfidence: 0.85,
+      remainConfidence: 0.7,
       temporaryLossMs: 150,
       maxContinuousGapMs: 100,
       mirrorX: false,

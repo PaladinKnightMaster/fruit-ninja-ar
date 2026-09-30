@@ -51,12 +51,10 @@ const browserClock: GameClock = {
 let grantedCaptureSize: { width: number | null; height: number | null } | null = null;
 
 /**
- * Confidence hysteresis and the active range land in Task B1 and B2. Until
- * then the report records them as absent rather than as a made-up number, so a
- * downloaded threshold is never read back as if it had been measured. B1 fills
- * these in from the Task A4 derivation.
+ * The active range lands in Task B3. Until then the report records it as
+ * absent rather than as a made-up number, so a downloaded inset is never read
+ * back as if it had been measured.
  */
-const unrecordedConfidenceThresholds = Number.NaN;
 const unrecordedActiveRange = {
   top: Number.NaN,
   right: Number.NaN,
@@ -420,8 +418,8 @@ function readCaptureSize(): { width: number | null; height: number | null } {
 function recordedConfig(): DebugRecordedConfig {
   return {
     activeRange: { ...unrecordedActiveRange },
-    enterConfidence: unrecordedConfidenceThresholds,
-    remainConfidence: unrecordedConfidenceThresholds,
+    enterConfidence: defaultGameConfig.tracking.enterConfidence,
+    remainConfidence: defaultGameConfig.tracking.remainConfidence,
     minConfidence: defaultGameConfig.tracking.minConfidence,
     temporaryLossMs: defaultGameConfig.tracking.temporaryLossMs,
     maxContinuousGapMs: defaultGameConfig.tracking.maxContinuousGapMs,

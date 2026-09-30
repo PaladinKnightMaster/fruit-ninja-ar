@@ -108,6 +108,8 @@ describe('camera pointer quality', () => {
     const camera = createCameraPointerProvider({
       tracking: {
         minConfidence: 0.5,
+        enterConfidence: 0.85,
+        remainConfidence: 0.7,
         temporaryLossMs: 150,
         maxContinuousGapMs: 100,
         mirrorX: false,
@@ -216,6 +218,10 @@ describe('camera vision failures', () => {
 
 const tracking = {
   minConfidence: 0.5,
+  // The shipped hysteresis floors. Every confidence in this file is at least
+  // 0.9, so the acquire floor never changes what these tests observe.
+  enterConfidence: 0.85,
+  remainConfidence: 0.7,
   temporaryLossMs: 150,
   maxContinuousGapMs: 100,
   mirrorX: false,

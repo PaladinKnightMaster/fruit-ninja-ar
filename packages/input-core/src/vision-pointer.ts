@@ -53,6 +53,8 @@ export function createVisionPointerProcessor(
   };
   const machine = createTrackingStateMachine({
     minConfidence: options.tracking.minConfidence,
+    enterConfidence: options.tracking.enterConfidence,
+    remainConfidence: options.tracking.remainConfidence,
     temporaryLossMs: options.tracking.temporaryLossMs,
   });
   const filter = createExponentialPositionFilter(options.filter ?? defaultExponentialFilterConfig);

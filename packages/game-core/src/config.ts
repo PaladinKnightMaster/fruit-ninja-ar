@@ -42,10 +42,32 @@ export interface SimulationConfig {
   fruit: FruitMotionConfig;
 }
 
+/**
+ * Confidence floor for acquiring `tracked`, from the measured distribution in
+ * `docs/05-delivery/07-tracking-measurements.md`. While tracked, confidence is
+ * `0.8101` at p1, so `0.85` sits just above the floor of the present-hand
+ * distribution.
+ */
+const DEFAULT_ENTER_CONFIDENCE = 0.85;
+
+/**
+ * Confidence floor for staying `tracked`. Below the present-hand p1 of `0.8101`
+ * and above the `0` that an absent hand reports.
+ *
+ * These two floors are the widest defensible band the measurement supports, and
+ * the band is thin: no observed row has a confidence between `0` and `0.8101`.
+ * Hysteresis removes the possibility that one noisy frame drops an established
+ * hand. The measurement does not support a claim that it removes many tracking
+ * transitions — the failures are absent observations that already report `0`.
+ */
+const DEFAULT_REMAIN_CONFIDENCE = 0.7;
+
 /** Baseline slash and tracking tunables. Game-core reads `slash` only. */
 export const defaultGameConfig: GameConfig = {
   tracking: {
     minConfidence: 0.5,
+    enterConfidence: DEFAULT_ENTER_CONFIDENCE,
+    remainConfidence: DEFAULT_REMAIN_CONFIDENCE,
     temporaryLossMs: 150,
     maxContinuousGapMs: 100,
     mirrorX: true,
