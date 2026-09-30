@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createCameraCapture } from './camera-capture';
+import { captureVideoConstraints, createCameraCapture } from './camera-capture';
 import { CameraAdapterError, cameraErrorFromUnknown } from './errors';
 
 interface FakeTrack {
@@ -40,6 +40,19 @@ describe('camera errors', () => {
 });
 
 describe('camera capture', () => {
+  it('requests 1280x720 for inference quality at a seated distance', () => {
+    const constraints = captureVideoConstraints();
+    expect(constraints).toEqual({ width: { ideal: 1280 }, height: { ideal: 720 } });
+  });
+
+  it('keeps the size an ideal request so the browser may still grant less', () => {
+    const constraints = captureVideoConstraints();
+    expect(constraints.width).not.toHaveProperty('min');
+    expect(constraints.width).not.toHaveProperty('exact');
+    expect(constraints.height).not.toHaveProperty('min');
+    expect(constraints.height).not.toHaveProperty('exact');
+  });
+
   it('does not call getUserMedia until open, then releases the stream on stop', async () => {
     const track = fakeTrack();
     let calls = 0;
@@ -66,8 +79,8 @@ describe('camera capture', () => {
       audio: false,
       video: {
         facingMode: { ideal: 'user' },
-        width: { ideal: 640 },
-        height: { ideal: 480 },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
       },
     });
     expect(video.hidden).toBe(true);

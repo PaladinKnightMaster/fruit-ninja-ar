@@ -1,11 +1,28 @@
 import { CameraAdapterError, cameraErrorFromUnknown } from './errors';
 
 /**
- * Ideal user-facing capture size for the spike. The browser may choose a
- * nearby mode. Inference resolution tuning is a later phase.
+ * Requested capture size. A hand at a comfortable seated distance is small in
+ * frame, so 640x480 left the fingertip only a few pixels across and per-landmark
+ * visibility low. 1280x720 is a measured step, not a maximum; 960x540 is the
+ * documented fallback if inference cost is unacceptable.
  */
-const IDEAL_FRAME_WIDTH = 640;
-const IDEAL_FRAME_HEIGHT = 480;
+const IDEAL_FRAME_WIDTH = 1280;
+const IDEAL_FRAME_HEIGHT = 720;
+
+/**
+ * Requested capture size. `ideal` lets the browser choose a nearby mode.
+ *
+ * This must stay `ideal` rather than `exact` or a `min` floor: a request the
+ * browser may decline is what makes a silent downgrade observable. The
+ * recording shell stores the size the browser actually granted, so a refused
+ * request shows up in the session file instead of passing as applied.
+ */
+export function captureVideoConstraints(): MediaTrackConstraints {
+  return {
+    width: { ideal: IDEAL_FRAME_WIDTH },
+    height: { ideal: IDEAL_FRAME_HEIGHT },
+  };
+}
 
 /** Small corner preview. It is not the game background. */
 const DEBUG_PREVIEW_STYLE =
@@ -307,8 +324,7 @@ export function createCameraCapture(options: CameraCaptureOptions): CameraCaptur
           audio: false,
           video: {
             facingMode: { ideal: 'user' },
-            width: { ideal: IDEAL_FRAME_WIDTH },
-            height: { ideal: IDEAL_FRAME_HEIGHT },
+            ...captureVideoConstraints(),
           },
         });
       } catch (error) {

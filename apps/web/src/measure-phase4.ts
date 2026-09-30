@@ -4,7 +4,7 @@ import {
   createPlayableSession,
   defaultGameConfig,
 } from '@camera-slice/game-core';
-import { createCameraCapture } from '@camera-slice/input-camera';
+import { createCameraCapture, captureVideoConstraints } from '@camera-slice/input-camera';
 import { createFreshPointerGate, createMinimalMouseScene } from '@camera-slice/renderer-playcanvas';
 import { createIndexTipVision, createIndexTipWorkerClient } from '@camera-slice/vision-mediapipe';
 import type { IndexTipVision } from '@camera-slice/vision-mediapipe';
@@ -17,8 +17,24 @@ import { advancePlayableFrame } from './playable-frame';
  * `scene=fruit` times the playable scene's update-through-frameend while that
  * worker is in flight. The default scene is a 32×32 clear used for the
  * main-thread versus worker comparison. Capture size stays the camera
- * adapter's ideal 640×480. Wall-clock numbers are not a CI budget.
+ * adapter's ideal 1280×720. Wall-clock numbers are not a CI budget.
  */
+
+/**
+ * What the adapter asked for, read from the adapter itself so this report
+ * cannot silently claim a different size than the one requested.
+ */
+const REQUESTED_CAPTURE = captureVideoConstraints();
+const CAPTURE_IDEAL_WIDTH = idealOf(REQUESTED_CAPTURE.width);
+const CAPTURE_IDEAL_HEIGHT = idealOf(REQUESTED_CAPTURE.height);
+
+/** `ConstrainULong` is `number | ConstrainULongRange`, so only a range carries `ideal`. */
+function idealOf(constraint: MediaTrackConstraints['width']): number {
+  if (typeof constraint === 'object' && constraint !== null && 'ideal' in constraint) {
+    return constraint.ideal;
+  }
+  return 0;
+}
 
 interface TimingSummary {
   samples: number;
@@ -40,8 +56,8 @@ interface Phase4MeasureSuccess {
   frameHeight: number;
   durationMs: number;
   steadySkipMs: number;
-  captureIdealWidth: 640;
-  captureIdealHeight: 480;
+  captureIdealWidth: number;
+  captureIdealHeight: number;
   maxOverlap: number;
   maxQueueDepth: number;
   inFlightAtEnd: number;
@@ -282,8 +298,8 @@ async function run(): Promise<void> {
     frameHeight,
     durationMs,
     steadySkipMs,
-    captureIdealWidth: 640,
-    captureIdealHeight: 480,
+    captureIdealWidth: CAPTURE_IDEAL_WIDTH,
+    captureIdealHeight: CAPTURE_IDEAL_HEIGHT,
     maxOverlap,
     maxQueueDepth,
     inFlightAtEnd,
@@ -648,8 +664,8 @@ async function runFruitScene(input: {
       frameHeight,
       durationMs: input.durationMs,
       steadySkipMs: input.steadySkipMs,
-      captureIdealWidth: 640,
-      captureIdealHeight: 480,
+      captureIdealWidth: CAPTURE_IDEAL_WIDTH,
+      captureIdealHeight: CAPTURE_IDEAL_HEIGHT,
       maxOverlap,
       maxQueueDepth,
       inFlightAtEnd,

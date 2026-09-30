@@ -1,7 +1,7 @@
 /** Package identity for the input-camera boundary. */
 export const packageId = '@camera-slice/input-camera' as const;
 
-export { createCameraCapture } from './camera-capture';
+export { captureVideoConstraints, createCameraCapture } from './camera-capture';
 export type {
   CameraCapture,
   CameraFrame,
