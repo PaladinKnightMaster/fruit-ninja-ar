@@ -42,7 +42,8 @@ export interface VisionPointerProcessor {
 
 /**
  * The only place a `VisionObservation` becomes `PointerState`.
- * Mirror, the tracking machine, one exponential filter, then timestamp velocity.
+ * Active-range map, mirror, the tracking machine, one exponential filter,
+ * then timestamp velocity.
  */
 export function createVisionPointerProcessor(
   options: VisionPointerProcessorOptions,
@@ -60,6 +61,7 @@ export function createVisionPointerProcessor(
   const filter = createExponentialPositionFilter(options.filter ?? defaultExponentialFilterConfig);
   const quality = createInputQualityTracker();
   const mirrorX = options.tracking.mirrorX;
+  const activeRange = options.tracking.activeRange;
   let latest: PointerState | null = null;
   let held: NormalizedGameplayVec2 | null = null;
 
@@ -156,7 +158,7 @@ export function createVisionPointerProcessor(
     },
     push(observation: VisionObservation, processedTimestampMs: number): PointerState | null {
       const gameplay = observation.indexTip
-        ? imageLandmarkToNormalizedGameplay(observation.indexTip, { mirrorX })
+        ? imageLandmarkToNormalizedGameplay(observation.indexTip, { mirrorX, activeRange })
         : null;
       const decision = machine.push({
         sourceTimestampMs: observation.sourceTimestampMs,

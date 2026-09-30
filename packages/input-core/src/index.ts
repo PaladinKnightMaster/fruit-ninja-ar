@@ -15,7 +15,7 @@ export type { ExponentialFilterConfig, NormalizedGameplayFilter } from './expone
 export { createInputQualityTracker, inputAgeSampleCapacity } from './input-quality';
 export type { InputQualitySnapshot, InputQualityTracker } from './input-quality';
 export { imageLandmarkToNormalizedGameplay } from './mirror';
-export type { ImageToGameplayOptions } from './mirror';
+export type { ActiveRange, ImageToGameplayOptions } from './mirror';
 export { createTrackingStateMachine } from './tracking-machine';
 export type {
   TrackingDecision,

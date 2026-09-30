@@ -136,9 +136,12 @@ Use a seeded implementation in replay/tests.
 ```ts
 export interface TrackingConfig {
   minConfidence: number;
+  enterConfidence: number;
+  remainConfidence: number;
   temporaryLossMs: number;
   maxContinuousGapMs: number;
   mirrorX: boolean;
+  activeRange: { top: number; right: number; bottom: number; left: number };
 }
 
 export interface PointerFilterConfig {

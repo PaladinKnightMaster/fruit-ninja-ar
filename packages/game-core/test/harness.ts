@@ -17,6 +17,9 @@ export function gameplayConfig(
       temporaryLossMs: 150,
       maxContinuousGapMs: 100,
       mirrorX: false,
+      // Identity inset. game-core never reads this, and a zero keeps these
+      // fixtures' raw coordinates reaching collision unrescaled.
+      activeRange: { top: 0, right: 0, bottom: 0, left: 0 },
     },
     pointerFilter: {},
     slash: {

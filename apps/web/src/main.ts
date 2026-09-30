@@ -50,18 +50,6 @@ const browserClock: GameClock = {
  */
 let grantedCaptureSize: { width: number | null; height: number | null } | null = null;
 
-/**
- * The active range lands in Task B3. Until then the report records it as
- * absent rather than as a made-up number, so a downloaded inset is never read
- * back as if it had been measured.
- */
-const unrecordedActiveRange = {
-  top: Number.NaN,
-  right: Number.NaN,
-  bottom: Number.NaN,
-  left: Number.NaN,
-};
-
 const canvas = document.querySelector<HTMLCanvasElement>('#game');
 const menu = document.querySelector<HTMLElement>('#menu');
 const menuChoices = document.querySelector<HTMLElement>('#menu-choices');
@@ -414,10 +402,17 @@ function readCaptureSize(): { width: number | null; height: number | null } {
   return { width: granted.width, height: granted.height };
 }
 
-/** Tunables this round ran under, snapshotted with the recording. */
+/**
+ * Tunables this round ran under, snapshotted with the recording.
+ *
+ * A downloaded session is what later threshold work reads, so it has to name
+ * the insets this build actually applied. The absent-config snapshot in
+ * `debug-session.ts` still covers the case where no config was recorded at
+ * all, and still serializes as `null` rather than as a fake `0`.
+ */
 function recordedConfig(): DebugRecordedConfig {
   return {
-    activeRange: { ...unrecordedActiveRange },
+    activeRange: { ...defaultGameConfig.tracking.activeRange },
     enterConfidence: defaultGameConfig.tracking.enterConfidence,
     remainConfidence: defaultGameConfig.tracking.remainConfidence,
     minConfidence: defaultGameConfig.tracking.minConfidence,

@@ -62,6 +62,29 @@ const DEFAULT_ENTER_CONFIDENCE = 0.85;
  */
 const DEFAULT_REMAIN_CONFIDENCE = 0.7;
 
+/**
+ * Inset of the camera frame that maps onto the play area, from
+ * `docs/05-delivery/07-tracking-measurements.md`.
+ *
+ * The bottom inset is the load-bearing one. Tracking loss below `y = 1.0` is
+ * 72.5% of rows, against 8.0-14.5% in the bands above it, and doubling the
+ * capture resolution moved that number the wrong way, so the region reads as
+ * outside the model's usable field rather than under-sampled. Insetting it by
+ * `0.22` means the bottom of the play area is served by the frame at
+ * `y = 0.78` instead of by the frame edge.
+ *
+ * The top inset stays small because that band regressed to 8.0% when the
+ * resolution doubled. The lateral insets are a symmetry default, not a
+ * measured one: no lateral measurement implicates those edges, and inventing a
+ * justification for them would be a claim no capture supports.
+ */
+const DEFAULT_ACTIVE_RANGE = {
+  top: 0.06,
+  right: 0.08,
+  bottom: 0.22,
+  left: 0.08,
+} as const;
+
 /** Baseline slash and tracking tunables. Game-core reads `slash` only. */
 export const defaultGameConfig: GameConfig = {
   tracking: {
@@ -71,6 +94,7 @@ export const defaultGameConfig: GameConfig = {
     temporaryLossMs: 150,
     maxContinuousGapMs: 100,
     mirrorX: true,
+    activeRange: DEFAULT_ACTIVE_RANGE,
   },
   pointerFilter: {},
   slash: {

@@ -130,6 +130,11 @@ of by the frame edge.
 
 ## Recommended settings, all now measured
 
+Values below are the *inputs* to the setting. Whether the active range actually
+reduces tracking loss is not established by this document, and no number here
+should be read as a measured outcome of shipping one of them. A camera session
+does that, not this table.
+
 | Setting | Value | Basis |
 |---|---|---|
 | `IDEAL_FRAME_WIDTH` | 1280 | Request honoured, no measurable cost |

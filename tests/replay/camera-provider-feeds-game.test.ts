@@ -8,19 +8,27 @@ import type { GameSimulation } from '../../packages/game-core/src/index';
 import { createCameraPointerProvider } from '../../packages/input-camera/src/index';
 import { describe, expect, it } from 'vitest';
 
+/**
+ * Identity active range. The tips below are pushed in image space and the
+ * expected positions assume the whole frame maps to the play area, so the
+ * inset must not rescale them.
+ */
+const tracking = {
+  minConfidence: 0.5,
+  enterConfidence: 0.85,
+  remainConfidence: 0.7,
+  temporaryLossMs: 150,
+  maxContinuousGapMs: 100,
+  mirrorX: false,
+  activeRange: { top: 0, right: 0, bottom: 0, left: 0 },
+};
+
 function simulation(): GameSimulation {
   return createGameSimulation({
     clock: new DeterministicClock(0),
     random: new SeededRandomSource(1),
     config: {
-      tracking: {
-        minConfidence: 0.5,
-        enterConfidence: 0.85,
-        remainConfidence: 0.7,
-        temporaryLossMs: 150,
-        maxContinuousGapMs: 100,
-        mirrorX: false,
-      },
+      tracking: tracking,
       pointerFilter: {},
       slash: { minSpeed: 0.001, pointerRadius: 0 },
     },
@@ -68,14 +76,7 @@ function slices(events: readonly GameEvent[]): GameEvent[] {
 describe('camera provider feeds game-core', () => {
   it('slices a target once from an index-tip slash', async () => {
     const camera = createCameraPointerProvider({
-      tracking: {
-        minConfidence: 0.5,
-        enterConfidence: 0.85,
-        remainConfidence: 0.7,
-        temporaryLossMs: 150,
-        maxContinuousGapMs: 100,
-        mirrorX: false,
-      },
+      tracking: tracking,
       minSpeed: 0.001,
       filter: { alpha: 1 },
       liveCamera: false,
@@ -114,14 +115,7 @@ describe('camera provider feeds game-core', () => {
 
   it('does not draw a connecting slash when the hand leaves and returns', async () => {
     const camera = createCameraPointerProvider({
-      tracking: {
-        minConfidence: 0.5,
-        enterConfidence: 0.85,
-        remainConfidence: 0.7,
-        temporaryLossMs: 150,
-        maxContinuousGapMs: 100,
-        mirrorX: false,
-      },
+      tracking: tracking,
       minSpeed: 0.001,
       filter: { alpha: 1 },
       liveCamera: false,

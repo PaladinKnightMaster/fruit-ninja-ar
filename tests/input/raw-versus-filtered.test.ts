@@ -20,6 +20,9 @@ const tracking = {
   temporaryLossMs: 150,
   maxContinuousGapMs: 100,
   mirrorX: false,
+  // Identity inset, so the hand-authored image samples below keep the
+  // coordinates and RMS figures this file asserts.
+  activeRange: { top: 0, right: 0, bottom: 0, left: 0 },
 };
 
 /** Alternating image-x error, in normalized image units, around a stationary fingertip. */

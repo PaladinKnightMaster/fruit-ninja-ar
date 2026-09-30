@@ -37,6 +37,13 @@ export interface TrackingConfig {
    * screen right. Gameplay code consumes already-mirrored coordinates.
    */
   mirrorX: boolean;
+  /**
+   * Inset rectangle of the normalized camera frame that maps onto the play
+   * area, in `[0, 1)` per edge. A larger bottom inset keeps the pointer off the
+   * frame region where tracking loss was measured highest. Points outside are
+   * clamped, never rejected.
+   */
+  activeRange: { top: number; right: number; bottom: number; left: number };
 }
 
 /**

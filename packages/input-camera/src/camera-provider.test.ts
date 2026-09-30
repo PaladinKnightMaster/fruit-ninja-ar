@@ -106,14 +106,7 @@ describe('camera vision diagnostics', () => {
 describe('camera pointer quality', () => {
   it('reports input age as processed time minus source time', async () => {
     const camera = createCameraPointerProvider({
-      tracking: {
-        minConfidence: 0.5,
-        enterConfidence: 0.85,
-        remainConfidence: 0.7,
-        temporaryLossMs: 150,
-        maxContinuousGapMs: 100,
-        mirrorX: false,
-      },
+      tracking: tracking,
       minSpeed: 0.001,
       liveCamera: false,
     });
@@ -225,6 +218,9 @@ const tracking = {
   temporaryLossMs: 150,
   maxContinuousGapMs: 100,
   mirrorX: false,
+  // Identity inset, so the image tips pushed below keep landing where this
+  // file's expectations say they do.
+  activeRange: { top: 0, right: 0, bottom: 0, left: 0 },
 };
 
 function flush(): Promise<void> {

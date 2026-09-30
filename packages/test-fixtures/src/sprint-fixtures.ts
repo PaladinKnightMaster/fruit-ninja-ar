@@ -110,6 +110,10 @@ export const sprintReplaySession: SprintReplaySession = {
       temporaryLossMs: 150,
       maxContinuousGapMs: 100,
       mirrorX: false,
+      // Identity inset. The fixture samples are already gameplay coordinates,
+      // so any real inset would rescale the hand-authored positions and
+      // change which fruit a segment crosses.
+      activeRange: { top: 0, right: 0, bottom: 0, left: 0 },
     },
     pointerFilter: {},
     slash: {
