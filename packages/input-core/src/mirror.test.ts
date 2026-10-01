@@ -119,7 +119,7 @@ describe('imageLandmarkToNormalizedGameplay', () => {
     // the suite exercises the shipped numbers.
     const options = {
       mirrorX: false,
-      activeRange: { top: 0.06, right: 0.08, bottom: 0.22, left: 0.08 },
+      activeRange: { top: 0.06, right: 0.08, bottom: 0.26, left: 0.08 },
     };
 
     // Each edge is pinned from a landmark sitting exactly on it, plus a
@@ -129,15 +129,19 @@ describe('imageLandmarkToNormalizedGameplay', () => {
     // exact in binary floating point; x is not, so x is compared with a
     // tolerance tight enough to still fail on any real lateral change.
     expect(imageLandmarkToNormalizedGameplay({ x: 0.5, y: 0.06 }, options)?.y).toBe(0);
-    expect(imageLandmarkToNormalizedGameplay({ x: 0.5, y: 0.42 }, options)?.y).toBe(0.5);
-    // The bottom of the play area is served by frame y = 0.78, above the band
-    // where measured loss was 72.5%. Past the frame, the overshoot clamps to
-    // the same edge rather than being rejected.
-    expect(imageLandmarkToNormalizedGameplay({ x: 0.5, y: 0.78 }, options)?.y).toBe(1);
+    // y is compared with a tolerance: the span centre divides to
+    // 0.5000000000000001 in binary floating point, not exactly 0.5.
+    expect(imageLandmarkToNormalizedGameplay({ x: 0.5, y: 0.40 }, options)?.y).toBeCloseTo(0.5, 12);
+    // Measured usable frame region is y 0.06-0.744, so the bottom of the play
+    // area is served from frame y = 0.74. Above that, loss rises sharply: the
+    // band just past the edge lost 79% of its rows at an inset of 0.22, which
+    // is why the inset is 0.26 and not 0.22. Past the frame, the overshoot
+    // clamps to the same edge rather than being rejected.
+    expect(imageLandmarkToNormalizedGameplay({ x: 0.5, y: 0.74 }, options)?.y).toBe(1);
     expect(imageLandmarkToNormalizedGameplay({ x: 0.5, y: 1.0 }, options)?.y).toBe(1);
     expect(imageLandmarkToNormalizedGameplay({ x: 0.08, y: 0.5 }, options)?.x).toBe(0);
     expect(imageLandmarkToNormalizedGameplay({ x: 0.92, y: 0.5 }, options)?.x).toBe(1);
-    expect(imageLandmarkToNormalizedGameplay({ x: 0.5, y: 0.42 }, options)?.x).toBeCloseTo(0.5, 12);
+    expect(imageLandmarkToNormalizedGameplay({ x: 0.5, y: 0.40 }, options)?.x).toBeCloseTo(0.5, 12);
   });
 
   it('maps the whole frame onto the play area when no active range is given', () => {

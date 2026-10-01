@@ -69,9 +69,19 @@ const DEFAULT_REMAIN_CONFIDENCE = 0.7;
  * The bottom inset is the load-bearing one. Tracking loss below `y = 1.0` is
  * 72.5% of rows, against 8.0-14.5% in the bands above it, and doubling the
  * capture resolution moved that number the wrong way, so the region reads as
- * outside the model's usable field rather than under-sampled. Insetting it by
- * `0.22` means the bottom of the play area is served by the frame at
- * `y = 0.78` instead of by the frame edge.
+ * outside the model's usable field rather than under-sampled.
+ *
+ * `0.26` is measured, not estimated. A post-inset capture mapped gameplay y
+ * back to the frame and found loss is 0.0% across frame y 0.06-0.60, 7.0% out
+ * to y 0.744, then 79.0% immediately above that. The usable frame region is
+ * therefore y 0.06-0.744, and with `top: 0.06` the playable span is about
+ * `0.68`. An earlier `0.22` put the play-area bottom at frame y 0.78, just past
+ * the edge, which moved the dead zone inside the play area rather than away
+ * from it: the y 0.95-1.00 band lost 79% of its rows.
+ *
+ * Sizing from an average over a wide band is what produced that error. Loss is
+ * not uniform inside a band, so a band average hid the region that mattered.
+ * Re-measure after any change here, and sample in narrower bins.
  *
  * The top inset stays small because that band regressed to 8.0% when the
  * resolution doubled. The lateral insets are a symmetry default, not a
@@ -81,7 +91,7 @@ const DEFAULT_REMAIN_CONFIDENCE = 0.7;
 const DEFAULT_ACTIVE_RANGE = {
   top: 0.06,
   right: 0.08,
-  bottom: 0.22,
+  bottom: 0.26,
   left: 0.08,
 } as const;
 
