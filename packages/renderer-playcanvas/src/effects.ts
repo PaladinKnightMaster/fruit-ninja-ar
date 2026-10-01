@@ -1,7 +1,7 @@
 import type { NormalizedGameplayVec2 } from '@camera-slice/contracts';
 import { gameplayPerpendicular, isFiniteVec } from './gameplay-space';
 import {
-  forwardBias,
+  crossSpread,
   sparkFallbackSlashDirection,
   sparkSpeedPerMs,
   sparkSpreadAngles,
@@ -60,7 +60,7 @@ export function sparkOffset(
     return null;
   }
   const cut = unitCut(source.slashDirection);
-  const emitted = rotateForwardBias(cut, spreadAngle);
+  const emitted = rotateCrossSpread(cut, spreadAngle);
   if (!emitted) {
     return null;
   }
@@ -115,15 +115,15 @@ function unitCut(direction: NormalizedGameplayVec2): NormalizedGameplayVec2 {
 }
 
 /**
- * `normalize(d + forwardBias * perpendicular(d))`, rotated by `spreadAngle`.
+ * `normalize(d + crossSpread * perpendicular(d))`, rotated by `spreadAngle`.
  *
  * The cut carries unit weight and the perpendicular is damped, so the fan is
  * centred close to the cut and leans off it rather than straddling it. That
  * skew along the motion the player made is what makes the burst read as thrown
- * from the cut rather than as a symmetric puff. `forwardBias` above 1 would
+ * from the cut rather than as a symmetric puff. `crossSpread` above 1 would
  * invert it, so it stays a fraction.
  */
-function rotateForwardBias(
+function rotateCrossSpread(
   cut: NormalizedGameplayVec2,
   spreadAngle: number,
 ): NormalizedGameplayVec2 | null {
@@ -131,8 +131,8 @@ function rotateForwardBias(
   if (!normal) {
     return null;
   }
-  const biasedX = cut.x + forwardBias * normal.x;
-  const biasedY = cut.y + forwardBias * normal.y;
+  const biasedX = cut.x + crossSpread * normal.x;
+  const biasedY = cut.y + crossSpread * normal.y;
   const length = Math.hypot(biasedX, biasedY);
   if (!(length > 0)) {
     return null;

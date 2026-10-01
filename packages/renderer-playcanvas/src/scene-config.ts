@@ -112,13 +112,17 @@ export const sparkSpeedPerMs = 0.0004;
 
 /**
  * Weight of the perpendicular term in the burst centre,
- * `normalize(d + forwardBias * perpendicular(d))`. Zero would put every spark
+ * `normalize(d + crossSpread * perpendicular(d))`. Zero would put every spark
  * exactly on the cut; higher values lean the fan further off it. Above 1 the
  * perpendicular would dominate and the burst would read as spreading across the
  * blade instead of along it, so this stays a fraction.
+ *
+ * The name damps the perpendicular; it does not weight the forward term, which
+ * is always 1. An earlier draft called this `forwardBias`, which described the
+ * opposite of what it does.
  * UNMEASURED STARTING VALUE.
  */
-export const forwardBias = 0.45;
+export const crossSpread = 0.45;
 
 /**
  * Rotation applied to the biased direction, in radians, per spark slot. The

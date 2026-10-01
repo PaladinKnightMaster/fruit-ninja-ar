@@ -3,7 +3,7 @@ import type { NormalizedGameplayVec2 } from '@camera-slice/contracts';
 import { feedbackAgeMs, sparkOffset } from './effects';
 import type { SparkBurstSource } from './effects';
 import {
-  forwardBias,
+  crossSpread,
   sparksPerHit,
   sparkDurationMs,
   sparkSpeedPerMs,
@@ -106,9 +106,9 @@ describe('sparks', () => {
 
   it('matches the documented bias, rotation, and squash pipeline', () => {
     const distance = sparkSpeedPerMs * ageMs;
-    const length = Math.hypot(1, forwardBias);
+    const length = Math.hypot(1, crossSpread);
     const biasX = 1 / length;
-    const biasY = forwardBias / length;
+    const biasY = crossSpread / length;
 
     for (let slot = 0; slot < sparksPerHit; slot += 1) {
       const spread = sparkSpreadAngles[slot];
@@ -116,7 +116,7 @@ describe('sparks', () => {
       if (spread === undefined) {
         continue;
       }
-      // normalize(d + forwardBias * perpendicular(d)), rotated by the fan angle.
+      // normalize(d + crossSpread * perpendicular(d)), rotated by the fan angle.
       const emittedX = biasX * Math.cos(spread) - biasY * Math.sin(spread);
       const emittedY = biasX * Math.sin(spread) + biasY * Math.cos(spread);
       // Along the blade shortened by the squash; across it at full length.
