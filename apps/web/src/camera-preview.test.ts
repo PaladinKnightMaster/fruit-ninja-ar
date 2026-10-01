@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { PointerState } from '@camera-slice/contracts';
 import { cameraPreviewDefaultEnabled, cameraPreviewToggleId, mountCameraPreview } from './camera-preview';
+import { mountPreviewAnnotation } from './preview-canvas';
 
 describe('camera preview flag', () => {
   it('stays off so the live feed stays hidden', () => {
@@ -61,6 +63,178 @@ describe('camera preview flag', () => {
     expect(parent.children).toEqual([button]);
   });
 });
+
+describe('camera preview annotation canvas', () => {
+  it('stays hidden and draws nothing while the preview is off', () => {
+    const overlay = mountPreviewOverlay();
+
+    overlay.setEnabled(false);
+
+    expect(overlay.canvas.hidden).toBe(true);
+    expect(overlay.context.drawCount).toBe(0);
+  });
+
+  it('shows the canvas and paints the annotation only once the preview is on', () => {
+    const overlay = mountPreviewOverlay();
+    overlay.setDebugVisible(true);
+
+    overlay.setEnabled(true);
+    overlay.paint(pointerFrame());
+
+    expect(overlay.canvas.hidden).toBe(false);
+    expect(overlay.context.drawCount).toBeGreaterThan(0);
+  });
+
+  it('hides the canvas and clears it again when the debug control is off', () => {
+    const overlay = mountPreviewOverlay();
+    overlay.setDebugVisible(true);
+    overlay.setEnabled(true);
+    overlay.paint(pointerFrame());
+    const drawsWhileOn = overlay.context.drawCount;
+    expect(drawsWhileOn).toBeGreaterThan(0);
+
+    overlay.setDebugVisible(false);
+
+    expect(overlay.canvas.hidden).toBe(true);
+    // Turning the control off clears the pixels rather than leaving a stale
+    // frame visible on a hidden canvas for a later re-show to reveal.
+    expect(overlay.context.clearCount).toBeGreaterThan(0);
+  });
+
+  it('does not draw while the debug control is off even if asked to paint', () => {
+    const overlay = mountPreviewOverlay();
+    overlay.setDebugVisible(false);
+
+    overlay.setEnabled(true);
+    overlay.paint(pointerFrame());
+
+    expect(overlay.canvas.hidden).toBe(true);
+    expect(overlay.context.drawCount).toBe(0);
+  });
+
+  it('paints the clamped mark as a state, with no distance beside it', () => {
+    const overlay = mountPreviewOverlay();
+    overlay.setDebugVisible(true);
+    overlay.setEnabled(true);
+
+    overlay.paint(pointerFrame({ position: { x: 0, y: 0.5 } }));
+
+    const labels = overlay.context.fillTexts.join(' | ');
+    expect(labels).toContain('clamped');
+    expect(labels).not.toMatch(/past/i);
+    expect(labels).not.toMatch(/beyond/i);
+  });
+
+  it('names the mark as the filtered pointer on the canvas', () => {
+    const overlay = mountPreviewOverlay();
+    overlay.setDebugVisible(true);
+    overlay.setEnabled(true);
+
+    overlay.paint(pointerFrame());
+
+    const labels = overlay.context.fillTexts.join(' | ');
+    expect(labels).toContain('filtered');
+    expect(labels).not.toContain('raw');
+  });
+});
+
+function mountPreviewOverlay(): {
+  canvas: FakeCanvas;
+  context: FakeContext;
+  setEnabled(enabled: boolean): void;
+  setDebugVisible(visible: boolean): void;
+  paint(pointer: PointerState): void;
+} {
+  const canvas = new FakeCanvas();
+  const overlay = mountPreviewAnnotation({
+    createCanvas: () => canvas as unknown as HTMLCanvasElement,
+    pixelRatio: () => 1,
+    activeRange: { top: 0.06, right: 0.08, bottom: 0.26, left: 0.08 },
+    mirrorX: true,
+    // The shipped preview crops a 16:9 capture into a 4:3 box, which is what
+    // makes the clamped mark land off the visible band.
+    captureSize: () => ({ width: 1280, height: 720 }),
+  });
+  return {
+    canvas,
+    // The context the overlay actually drew through, not a second instance.
+    context: canvas.context,
+    setEnabled: overlay.setEnabled,
+    setDebugVisible: overlay.setDebugVisible,
+    paint: overlay.paint,
+  };
+}
+
+function pointerFrame(overrides: Partial<PointerState> = {}): PointerState {
+  return {
+    sourceTimestampMs: 0,
+    processedTimestampMs: 0,
+    position: { x: 0.4, y: 0.5 },
+    previousPosition: { x: 0.4, y: 0.5 },
+    velocity: { x: 0, y: 0 },
+    speed: 0,
+    confidence: 0.9,
+    trackingState: 'tracked',
+    tipVisibility: null,
+    handScaleM: null,
+    continuous: true,
+    slashActive: true,
+    ...overrides,
+  };
+}
+
+/** Counts calls so "nothing is drawn" is observable rather than assumed. */
+class FakeContext {
+  drawCount = 0;
+  clearCount = 0;
+  fillTexts: string[] = [];
+
+  save(): void {}
+  restore(): void {}
+  clearRect(): void {
+    this.clearCount += 1;
+  }
+  setTransform(): void {}
+  beginPath(): void {}
+  rect(): void {
+    this.drawCount += 1;
+  }
+  fill(): void {
+    this.drawCount += 1;
+  }
+  stroke(): void {
+    this.drawCount += 1;
+  }
+  beginPathArc(): void {}
+  arc(): void {
+    this.drawCount += 1;
+  }
+  moveTo(): void {}
+  lineTo(): void {}
+  fillText(text: string): void {
+    this.drawCount += 1;
+    this.fillTexts.push(text);
+  }
+  measureText(text: string): { width: number } {
+    return { width: text.length * 6 };
+  }
+}
+
+class FakeCanvas {
+  id = '';
+  hidden = false;
+  width = 0;
+  height = 0;
+  clientWidth = 160;
+  clientHeight = 120;
+  style: Record<string, string> = {};
+  readonly context = new FakeContext();
+
+  setAttribute(): void {}
+  getContext(): FakeContext {
+    return this.context;
+  }
+}
 
 function fakeParent(): { append(button: HTMLButtonElement): void; children: HTMLButtonElement[] } {
   const children: HTMLButtonElement[] = [];

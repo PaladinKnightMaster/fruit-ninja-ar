@@ -12,8 +12,10 @@ import { createFreshPointerGate, createMinimalMouseScene } from '@camera-slice/r
 import type { FreshPointerGate, MinimalMouseScene, SceneFrame } from '@camera-slice/renderer-playcanvas';
 import { VisionAdapterError, createIndexTipWorkerClient, visionErrorMessage } from '@camera-slice/vision-mediapipe';
 import type { IndexTipVision } from '@camera-slice/vision-mediapipe';
-import { mountCameraPreview } from './camera-preview';
+import { createCameraPreviewWrapper, mountCameraPreview } from './camera-preview';
 import type { CameraPreviewControl } from './camera-preview';
+import { mountPreviewAnnotation } from './preview-canvas';
+import type { PreviewAnnotationCanvas } from './preview-canvas';
 import {
   beginCameraStart,
   markCameraLive,
@@ -40,6 +42,16 @@ const browserClock: GameClock = {
     return performance.now();
   },
 };
+
+/**
+ * Cap on retained debug canvas timings in the shell.
+ *
+ * A debug page can stay open indefinitely, so the array is bounded. This is a
+ * sample buffer, not a recording: the recorded session schema is unchanged by
+ * this tool, and the full distribution is collected by the measurement page
+ * that already owns `recordCanvas`.
+ */
+const CANVAS_TIMING_SAMPLE_CAPACITY = 2048;
 
 /**
  * Granted capture size, sampled from the live video element the camera
@@ -144,15 +156,59 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     let camera: CameraPointerProvider | null = null;
     let vision: IndexTipVision | null = null;
     const selection: CameraPointerSelection = { useCamera: false };
+
+    // The camera package appends its `<video>` to the parent it is given, so the
+    // wrapper is that parent and the annotation canvas is positioned over it.
+    // The annotation is a read-only projection of `PointerState`: it never
+    // mutates game state, steps the game, or emits events.
+    let previewWrapper: HTMLElement | null = null;
+    let annotation: PreviewAnnotationCanvas | null = null;
+    /**
+     * Debug canvas timings for this page, including the preview annotation.
+     *
+     * Bounded on purpose: a debug page runs indefinitely, so an unbounded array
+     * would grow for as long as the tab is open. The newest sample is all the
+     * shell has ever used, and the headless measurement page collects its own
+     * full distribution through the same `recordCanvas` hook.
+     */
+    const canvasTiming: number[] = [];
     const cameraPreview: CameraPreviewControl | null = import.meta.env.DEV
       ? mountCameraPreview(document.body, (enabled) => {
           camera?.setDebugPreview(enabled);
+          annotation?.setEnabled(enabled);
         })
       : null;
+    if (import.meta.env.DEV) {
+      const created = createCameraPreviewWrapper();
+      previewWrapper = created.wrapper;
+      annotation = mountPreviewAnnotation({
+        createCanvas: () => created.canvas,
+        activeRange: defaultGameConfig.tracking.activeRange,
+        mirrorX: defaultGameConfig.tracking.mirrorX,
+        // The `object-fit: cover` crop depends on the granted capture size,
+        // which the browser decides. Without it the overlay cannot know which
+        // part of the frame the small preview actually shows.
+        captureSize: () => readCaptureSize(),
+      });
+      document.body.append(previewWrapper);
+    }
+
     const debug: DebugPanel | null = import.meta.env.DEV
       ? mountDevelopmentDebug(document.body, {
+          // The annotation repaint is timed on the same `recordCanvas` hook the
+          // collider canvas already uses, so the debug canvas cost in a recorded
+          // session covers both and neither canvas is added silently. This hook
+          // is deliberately NOT routed into `noteRenderMs`: that metric is
+          // documented as the PlayCanvas update-to-frameend time, and folding
+          // canvas time into it would redefine a recorded column rather than
+          // measure a new thing. `measure-visual.ts` is the page that already
+          // collects `recordCanvas` samples, and the annotation shows up in it.
+          recordCanvas(record): void {
+            canvasTiming.push(record.canvasMs);
+          },
           onVisibleChange(visible: boolean): void {
             cameraPreview?.setVisible(visible);
+            annotation?.setDebugVisible(visible);
             if (!recorder) {
               return;
             }
@@ -315,6 +371,23 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
             : null,
           quality: selection.useCamera && camera ? camera.inputQuality() : provider.inputQuality(),
         });
+        // Repainted here rather than in its own loop, so the annotation costs
+        // exactly one draw per debug frame and never draws at all when the
+        // debug control is off. It reads the same `PointerState` the game just
+        // advanced on, in the same frame, and never mutates it.
+        //
+        // Timed separately from `debug.paint` so the collider canvas timing
+        // stays comparable to previous captures, and the cost is recorded
+        // rather than assumed to be zero. `annotation.paint` returns
+        // immediately unless both the debug control and the preview are on.
+        if (annotation) {
+          const startedAt = performance.now();
+          annotation.paint(latest);
+          const elapsedMs = performance.now() - startedAt;
+          if (canvasTiming.length < CANVAS_TIMING_SAMPLE_CAPACITY) {
+            canvasTiming.push(elapsedMs);
+          }
+        }
       }
       return advanced.frame;
     });
@@ -351,6 +424,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
           }
           nodes.startMouse.disabled = false;
         },
+        previewWrapper,
       ).finally(() => {
         if (phase !== 'playing') {
           nodes.startMouse.disabled = false;
@@ -496,6 +570,12 @@ async function enableCamera(
   debugPreview: boolean,
   onReady: (camera: CameraPointerProvider, vision: IndexTipVision) => void,
   onReleased: () => void,
+  /**
+   * Where the camera `<video>` is attached. The debug preview wrapper, so the
+   * video lands inside the box the annotation canvas is positioned over. Null
+   * keeps the package default, which attaches to the document body.
+   */
+  previewParent?: HTMLElement | null,
 ): Promise<void> {
   beginCameraStart(controls.button, controls.status);
   const vision = createIndexTipWorkerClient({
@@ -506,6 +586,9 @@ async function enableCamera(
     tracking: defaultGameConfig.tracking,
     minSpeed: defaultGameConfig.slash.minSpeed,
     debugPreview,
+    // Only supply the parent in dev. In production there is no wrapper, and
+    // passing null would be a change of behaviour rather than a default.
+    ...(previewParent ? { parent: previewParent } : {}),
     prepare: () => vision.start(),
     analyze: (video, sourceTimestampMs) => {
       // The provider already passes the live element, so the granted size is

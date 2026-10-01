@@ -3,10 +3,40 @@ export const cameraPreviewDefaultEnabled = false;
 
 export const cameraPreviewToggleId = 'camera-preview-toggle';
 
+/** Id of the positioned wrapper the camera video and overlay live in. */
+export const cameraPreviewWrapperId = 'camera-preview-wrapper';
+
 export interface CameraPreviewControl {
   enabled(): boolean;
   /** Show the toggle. Hiding it also turns the preview off. */
   setVisible(visible: boolean): void;
+}
+
+/**
+ * Create the positioned wrapper that holds the camera `<video>` and the
+ * annotation canvas.
+ *
+ * The camera package appends its video to whatever parent it is given, and this
+ * wrapper is that parent. It exists so the annotation canvas can be positioned
+ * over the video with `position: absolute` and share its box. The package's own
+ * `DEBUG_PREVIEW_STYLE` and `setDebugPreview` are untouched; the wrapper is
+ * presentation owned by the app.
+ *
+ * Returns the wrapper and the annotation canvas, already stacked, so the caller
+ * appends one element rather than two siblings that could drift apart.
+ */
+export function createCameraPreviewWrapper(options?: {
+  createContainer?: () => HTMLDivElement;
+  createCanvas?: () => HTMLCanvasElement;
+}): { wrapper: HTMLDivElement; canvas: HTMLCanvasElement } {
+  const container = options?.createContainer?.() ?? document.createElement('div');
+  const canvas = options?.createCanvas?.() ?? document.createElement('canvas');
+  container.id = cameraPreviewWrapperId;
+  // `position: fixed` matches where the package parks the video, so the wrapper
+  // sits in the same corner and the canvas covers it exactly.
+  container.style.cssText = 'position:fixed;right:12px;bottom:12px;width:160px;height:120px;z-index:3;';
+  container.append(canvas);
+  return { wrapper: container, canvas };
 }
 
 /**
