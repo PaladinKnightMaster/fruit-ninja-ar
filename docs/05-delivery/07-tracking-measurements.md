@@ -148,7 +148,118 @@ does that, not this table.
 | `SCALE_MAX_M` | 0.160 | No row exceeded 0.16 |
 | quality terms | handedness, edge, scale | `tipVisibility` dropped |
 
-## Known limitations
+## After B3 — active range applied
+
+Source: `camera-slice-debug-session.json`, 65 s camera round, same machine and
+sweep. The config snapshot in the file confirms the shipped values ran:
+`activeRange {0.06, 0.08, 0.22, 0.08}`, `enterConfidence 0.85`,
+`remainConfidence 0.70`, granted capture 1280×720.
+
+The pointer no longer leaves the play area, so the `y 1.00–1.25` band is now
+**empty — 0 rows, down from 142.** That band's loss cannot be compared directly
+any more, because the mapping prevents the pointer from ever reaching it.
+
+| Band | 640×480 | 1280×720 pre-B3 | 1280×720 post-B3 |
+|---|---:|---:|---:|
+| y 0.00–0.25 | 1.4% | 8.0% | **0.0%** |
+| y 0.25–0.50 | 15.0% | 8.1% | **0.0%** |
+| y 0.50–0.75 | 19.5% | 14.5% | **3.9%** |
+| y 0.75–1.00 | 12.8% | 13.8% | 42.0% ⚠️ |
+| y 1.00–1.25 | 62.8% | 72.5% | no rows |
+
+| Metric | Pre-B3 | Post-B3 | Target | Result |
+|---|---:|---:|---|---|
+| Rows past the play area | 142 | **0** | 0 | ✅ |
+| Loss, y 0.00–0.50 | 8.0–8.1% | **0.0%** | — | ✅ |
+| Loss, y 0.50–0.75 | 14.5% | 3.9% | — | ✅ |
+| Loss, y 0.75–1.00 | 13.8% | 42.0% | no regression | ❌ |
+| Tracking transitions per second | 2.15 | **0.82** | below 1.0 | ✅ |
+| Untracked time share | 11.7% | 9.2% | below 8% | ⚠️ |
+| Inference p95 | 44.5 ms | 35.9 ms | at most 55 ms | ✅ |
+| Vision rate | 26.1 Hz | 26.8 Hz | at least 20 Hz | ✅ |
+| Frame time p95 | 0.7 ms | 0.7 ms | no regression | ✅ |
+| Input age p95 | 47.2 ms | 43.3 ms | no regression | ✅ |
+
+### What improved, and why it is believable
+
+The two densest bands went to **zero loss**. Loss in the 0.50–0.75 band fell
+from 14.5% to 3.9%. Transitions per second dropped from 2.15 to 0.82, crossing
+the below-1.0 target. Inference p95 *fell* by 8.6 ms, which is consistent: the
+pointer no longer spends frames in the region where the model struggles, so
+fewer difficult inferences are requested. Nothing regressed on timing.
+
+These are consistent with one another, and the mechanism is the one the
+measurement predicted. Loss tracked the frame region, and the mapping stopped
+asking the model for that region.
+
+### What got worse, and it is not acceptable yet
+
+**The bottom of the play area is now worse, not better.** The 0.75–1.00 band
+rose from 13.8% to 42.0%, and the failure is concentrated at the very bottom:
+
+| Sub-band | Rows | Loss |
+|---|---:|---:|
+| y 0.75–0.85 | 221 | 7.2% |
+| y 0.85–0.95 | 143 | 7.0% |
+| y 0.95–1.00 | 343 | **79.0%** |
+
+The `bottom: 0.22` inset places the bottom of the play area at frame `y = 0.78`,
+so gameplay `y ≈ 0.95–1.00` corresponds to frame `y ≈ 0.74–0.78`. The inset
+moved the failure rather than removing it: the dead zone is now just inside the
+play area instead of outside it.
+
+The original spec accepted this risk explicitly — "`0.22` is a threshold, not an
+optimum; it puts the bottom edge inside the 13.8% band rather than the 8.1% one."
+That reasoning was wrong. The 13.8% figure was an average across a 0.25-wide
+band; the sub-band data shows loss is not uniform within it, and the region
+immediately above the inset is far worse than 13.8%.
+
+### The correction this implies
+
+The sub-band data maps cleanly back to the camera frame. With
+`activeRange {top: 0.06, bottom: 0.22}`, gameplay `y` relates to frame `y` as
+`frame_y = 0.06 + gameplay_y × 0.72`:
+
+| Gameplay band | Frame band | Loss |
+|---|---|---:|
+| 0.00–0.25 | 0.060–0.240 | 0.0% |
+| 0.25–0.50 | 0.240–0.420 | 0.0% |
+| 0.50–0.75 | 0.420–0.600 | 3.9% |
+| 0.75–0.85 | 0.600–0.672 | 7.2% |
+| 0.85–0.95 | 0.672–0.744 | 7.0% |
+| 0.95–1.00 | 0.744–0.781 | **79.0%** |
+
+Loss is near zero from frame `0.06` to `0.60`, mild to `0.744`, and then
+collapses. The good region of the frame is therefore **frame y 0.06–0.744**,
+which is 0.684 of the frame height — comfortably more than half.
+
+The bottom inset should place the bottom of the play area at frame `y ≈ 0.744`
+or slightly above it. With `top: 0.06` that means the playable span is about
+`0.68`, so `bottom ≈ 0.26` rather than `0.22`.
+
+That is a small, well-evidenced change: the usable region is measured, and the
+inset should simply be sized to it. It still needs a re-measurement afterwards,
+because the loss profile was only sampled in 0.05–0.10 wide bins and the
+transition near frame `0.744` may be sharper than it looks.
+
+Note what this implies about the original reasoning. The spec sized the inset
+from an average over a 0.25-wide gameplay band, where loss read 13.8%. Sub-band
+resolution shows loss is not uniform inside that band, and the region just
+above the current inset is far worse than its average suggested. Averaging hid
+the thing that mattered.
+
+### Not addressed by this capture
+
+- **Far-hand tracking is still untested.** The player has used the same seated
+  distance for all three captures. `tipVisibility` remains inert.
+- **Miss rate is 60.3%** (44 missed, 28 sliced of 73), slightly worse than the
+  57.1% baseline. The bottom of the play area is where fruit spend their
+  lowest and most sliceable moments, so a player who cannot reliably reach it
+  will miss more. This is consistent with the bottom-band problem and may
+  improve with it, but it is not proven to.
+- One machine, one player, one lighting setup. The 0.0% results come from a
+  single 65-second round and could not be reproduced at that level by chance
+  in a run with any real-world variance.
 
 - One machine, one browser, one lighting setup, one player. These are starting
   values, not a validated set.
