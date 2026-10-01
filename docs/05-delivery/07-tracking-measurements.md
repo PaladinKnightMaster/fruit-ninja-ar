@@ -277,13 +277,87 @@ the thing that mattered.
   a single 1.7 s window, based on their position and duration. A labelled capture
   would confirm it.
 
-## What must be tested before the far-hand claim
+## After the inset correction — active range 0.26
 
-A capture with the player seated further back, at a distance where the hand is
-clearly smaller, compared against this one. Without it, PR B can fix the bottom
-dead zone and the flapping, but cannot be said to fix "too far to track."
+Source: `camera-slice-debug-session.json`, 73 s round. Config snapshot confirms
+`activeRange {0.06, 0.08, 0.26, 0.08}`, `enterConfidence 0.85`,
+`remainConfidence 0.70`, granted capture 1280×720.
 
-If that capture still loses tracking at distance, `tipVisibility` being inert
-leaves no working observable for a distant hand, and the options are a different
-model or a different pointer source. That is a larger decision than PR B and
-would need its own ADR.
+| Band | 640×480 | 1280×720, inset 0.22 | 1280×720, inset 0.26 |
+|---|---:|---:|---:|
+| y 0.00–0.25 | 1.4% | 0.0% | **0.0%** |
+| y 0.25–0.50 | 15.0% | 0.0% | **0.4%** |
+| y 0.50–0.75 | 19.5% | 3.9% | **4.4%** |
+| y 0.75–1.00 | 12.8% | 42.0% | **3.0%** (measured 0.75–0.95) |
+| y 0.95–1.00 | — | 79.0% | **34.8%** |
+| Transitions per second | 2.83 | 0.82 | 0.96 |
+| Untracked time share | 20.2% | 9.2% | **7.6%** |
+| Miss rate | 57.1% | 60.3% | **48.8%** |
+
+The `0.26` inset did what the measurement said it would. The 0.75–1.00 band fell
+from 42.0% to 3.0% when measured at the finer 0.75–0.95 boundary, and miss rate
+dropped from 60.3% to 48.8% — the first improvement in that number across every
+capture, consistent with fruit spending their most sliceable moments being
+reachable again.
+
+A residual 34.8% remains in the sliver y 0.95–1.00, which maps to frame y
+0.706–0.740. That sits just inside the measured edge at 0.744, so the last 5% of
+the play area is still served by a measurably worse region. An inset of about
+0.264 would align the bottom with 0.744 exactly, at the cost of slightly more
+dead space. Not urgent: the band is thin and the remaining loss is far below
+where it was.
+
+## The distance experiment: MediaPipe normalizes away distance
+
+`handScaleM` was expected to fall as the player sat back. It does not. Median
+per 10-second window:
+
+| Window | `handScaleM` p50 | Tracked |
+|---|---:|---:|
+| 20s | 0.0996 | 100% |
+| 30s | 0.0997 | 100% |
+| 40s | 0.0983 | 100% |
+| 50s | 0.0971 | 100% |
+| 60s | 0.0932 | 100% |
+| 70s | 0.0944 | 100% |
+
+Whole-session p25 0.0932, p50 0.0976, p75 0.1007 — a spread under 8%. The drift
+is monotonic and small, consistent with hand posture rather than camera
+distance. Every window is at or near 100% tracked, so this was not a session
+where tracking was failing at range.
+
+**Conclusion: `worldLandmarks` carry no usable camera-distance information for
+this task.** The wrist-to-middle-MCP span is a real anatomical measurement in
+metres, so it describes the hand, not how far the hand is from the lens.
+MediaPipe's hand model is scale-normalized.
+
+Together with `tipVisibility` being exactly `0` on every row of every capture,
+**neither candidate signal for a far-hand penalty exists.** No field in
+`HandLandmarkerResult` distinguishes a near hand from a far one.
+
+This closes the question the plan opened. The far-hand complaint is not fixable
+with a better threshold, a different filter, or a derived quality score. The
+options are a different model or a different pointer source, and neither is
+MVP-sized. ADR-017's revisit clause anticipated the `tipVisibility` outcome; it
+did not anticipate this, because the plan assumed `handScaleM` would carry the
+signal.
+
+What resolution did buy is hand quality: the fingertip is sharper at 1280×720,
+so a far hand is tracked more accurately even though nothing in the data can
+prove how far away it was. The player may already be getting real benefit from
+that with no measurement to demonstrate it.
+
+## Slash speed distribution
+
+First capture with the field recorded. 40 slices:
+
+| | Units per ms |
+|---|---:|
+| median | 0.00164 |
+| p95 | 0.00342 |
+| max | 0.00576 |
+
+`SlashConfig.minSpeed` is 0.001, so a median slice runs about 1.6× the threshold
+and the p95 about 3.4×. A `referenceSpeed` for intensity scaling can now be set
+from this distribution rather than invented. The sample is 40 slices from one
+player in one round, so it is a starting point, not a validated value.
