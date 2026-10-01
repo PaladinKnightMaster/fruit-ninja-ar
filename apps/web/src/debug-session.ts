@@ -1,4 +1,4 @@
-import type { PointerState, TrackingState } from '@camera-slice/contracts';
+import type { GameEvent, PointerState, TrackingState } from '@camera-slice/contracts';
 import type {
   GameDebugCounters,
   SlashRejectCounts,
@@ -23,6 +23,17 @@ export const debugSpawnApexLimit = 4096;
  * The last bin also holds every larger value. The timeline keeps the raw spike.
  */
 const histogramBinMs = 0.1;
+
+/**
+ * Bin width for slash speed, in normalized gameplay units per millisecond.
+ *
+ * A slash speed is roughly a thousandth of the millisecond-scale values the
+ * duration series holds, so reusing the millisecond bin width would drop every
+ * real sample into bin zero and report a median of `0`. That is the one thing
+ * this summary must never say. With `histogramBinCount` bins this covers
+ * 0 to 0.1 units/ms, and anything faster lands in the final bin.
+ */
+const histogramBinUnitsPerMs = 0.00001;
 const histogramBinCount = 10_000;
 
 /** Gameplay y of the vertical center. +y is down. */
@@ -38,6 +49,19 @@ export interface DebugDurationSummary {
   p95Ms: number | null;
   /** Largest sample in the recording. A single spike stays visible here. */
   maxMs: number | null;
+}
+
+/**
+ * Same aggregation as `DebugDurationSummary`, in normalized gameplay units per
+ * millisecond. `slashSpeed` is a rate, not a duration, so it does not borrow
+ * the `Ms` suffix that would misname it as an elapsed time. The percentile
+ * method is the shared one from the duration series.
+ */
+export interface DebugSpeedSummary {
+  count: number;
+  medianUnitsPerMs: number | null;
+  p95UnitsPerMs: number | null;
+  maxUnitsPerMs: number | null;
 }
 
 export interface DebugTimelineSample {
@@ -86,6 +110,7 @@ export interface DebugSessionReport {
     spawnApexY: string;
     inputAgeMs: string;
     frameMs: string;
+    slashSpeed: string;
   };
   device: DebugClientEnvironment;
   viewport: { width: number; height: number; devicePixelRatio: number };
@@ -101,6 +126,14 @@ export interface DebugSessionReport {
   frameTime: DebugDurationSummary;
   inferenceTime: DebugDurationSummary;
   inputAge: DebugDurationSummary;
+  /**
+   * Distribution of `slashSpeed` over every `fruit-sliced` event this round.
+   *
+   * This is instrumentation only. Nothing consumes it yet, and the values in a
+   * captured file are the only evidence an intensity-scaling constant could be
+   * set from.
+   */
+  slashSpeed: DebugSpeedSummary;
   framesSubmitted: number;
   framesSkipped: number;
   maxInFlightFrames: number;
@@ -186,6 +219,12 @@ export interface DebugSessionRecorder {
   noteGameplay(sample: DebugGameplayNote): void;
   noteRenderMs(frameMs: number): void;
   noteVision(sample: DebugVisionNote): void;
+  /**
+   * Fold this frame's `fruit-sliced` events into the slash-speed summary.
+   * Call once per frame, with the same `events` the frame carries. Other event
+   * types are ignored. A fruit that appears twice counts once.
+   */
+  noteSliceEvents(events: readonly GameEvent[]): void;
   /** Snapshot the recording and stop. A second call returns null. */
   build(input: DebugSessionBuildInput): DebugSessionReport | null;
 }
@@ -199,6 +238,26 @@ export interface DebugDownloadEnv {
 interface DurationSeries {
   record(value: number): void;
   summary(): DebugDurationSummary;
+}
+
+/**
+ * The one bounded aggregation used by every series in this file.
+ *
+ * `keys` names the summary fields, so the shared `count` / median / p95 / max
+ * shape and the shared percentile method stay identical across the duration and
+ * rate summaries instead of being written twice. `binWidth` is the histogram
+ * resolution for values past the exact sample limit.
+ */
+interface SampleSeries<T> {
+  record(value: number): void;
+  summary(): T;
+}
+
+/** Field names for the three measured percentiles of a summary. */
+interface SummaryKeys {
+  median: string;
+  p95: string;
+  max: string;
 }
 
 interface OpenSample {
@@ -222,6 +281,18 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
   let frameTime: DurationSeries = emptySeries();
   let inferenceTime: DurationSeries = emptySeries();
   let inputAge: DurationSeries = emptySeries();
+  let slashSpeed: SampleSeries<DebugSpeedSummary> = createSlashSpeedSeries(exactSampleLimit);
+  /**
+   * Fruit ids already folded into `slashSpeed`.
+   *
+   * game-core emits at most one `fruit-sliced` per fruit, so a repeated id can
+   * only be the same slice arriving twice. Deduping here is what keeps a
+   * replayed frame from double-counting one speed, which would quietly inflate
+   * both `count` and the percentiles of the distribution this summary exists to
+   * measure. The recorder is local and per-round, so the set is bounded by the
+   * fruit a round spawns.
+   */
+  const countedSlices = new Set<string>();
   let slots: Array<DebugTimelineSample | undefined> = [];
   let write = 0;
   let filled = 0;
@@ -249,6 +320,8 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
     frameTime = createDurationSeries(exactSampleLimit);
     inferenceTime = createDurationSeries(exactSampleLimit);
     inputAge = createDurationSeries(exactSampleLimit);
+    slashSpeed = createSlashSpeedSeries(exactSampleLimit);
+    countedSlices.clear();
     slots = new Array<DebugTimelineSample | undefined>(timelineCapacity);
     write = 0;
     filled = 0;
@@ -394,6 +467,24 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
         }
       }
     },
+    noteSliceEvents(events: readonly GameEvent[]): void {
+      if (!active) {
+        return;
+      }
+      for (const event of events) {
+        if (event.type !== 'fruit-sliced') {
+          continue;
+        }
+        const fruitId = event.payload.fruitId;
+        if (countedSlices.has(fruitId)) {
+          continue;
+        }
+        countedSlices.add(fruitId);
+        // A non-finite or negative speed is dropped by the series rather than
+        // stored as 0, so an unusable event cannot pull the distribution down.
+        slashSpeed.record(event.payload.slashSpeed);
+      }
+    },
     build(input: DebugSessionBuildInput): DebugSessionReport | null {
       if (!active || !Number.isFinite(input.nowMs)) {
         return null;
@@ -418,6 +509,8 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
             'Retained apex rows, +y down. spawnApexAggregates.apexesAtOrBelowCenter counts every spawn whose apex stayed at or below y = 0.5, including rows the list has dropped.',
           inputAgeMs: 'processedTimestampMs minus sourceTimestampMs for one pointer sample.',
           frameMs: 'Milliseconds from the PlayCanvas update callback through frameend.',
+          slashSpeed:
+            'fruit-sliced slashSpeed, in normalized gameplay units per millisecond. Same unit as PointerState.speed and SlashConfig.minSpeed. count covers every slice this round; a null percentile means no slice was recorded, never a speed of zero.',
         },
         device: input.environment,
         viewport: input.viewport,
@@ -434,6 +527,7 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
         frameTime: frameTime.summary(),
         inferenceTime: inferenceTime.summary(),
         inputAge: inputAge.summary(),
+        slashSpeed: slashSpeed.summary(),
         framesSubmitted: submittedBaseline === null ? 0 : Math.max(0, latestSubmitted - submittedBaseline),
         framesSkipped: submittedBaseline === null ? 0 : Math.max(0, latestSkipped - skippedBaseline),
         maxInFlightFrames: maxInFlight,
@@ -509,7 +603,20 @@ export function browserDebugDownloadEnv(): DebugDownloadEnv {
   };
 }
 
-function createDurationSeries(exactLimit: number): DurationSeries {
+/**
+ * Bounded series shared by every duration and rate summary.
+ *
+ * A non-finite or negative value is dropped rather than stored as `0`, so a
+ * missing measurement never looks like a real one. Below the exact limit the
+ * percentiles come from the sorted samples; above it they come from the fixed
+ * histogram, whose `binWidth` sets the approximation's resolution.
+ */
+function createSampleSeries<T extends { count: number }>(
+  exactLimit: number,
+  binWidth: number,
+  keys: SummaryKeys,
+  empty: T,
+): SampleSeries<T> {
   const exact: number[] = [];
   const bins = new Array<number>(histogramBinCount).fill(0);
   let count = 0;
@@ -527,51 +634,83 @@ function createDurationSeries(exactLimit: number): DurationSeries {
       if (exact.length < exactLimit) {
         exact.push(value);
       }
-      const index = Math.min(histogramBinCount - 1, Math.floor(value / histogramBinMs));
+      const index = Math.min(histogramBinCount - 1, Math.floor(value / binWidth));
       bins[index] = (bins[index] ?? 0) + 1;
     },
-    summary(): DebugDurationSummary {
+    summary(): T {
       if (count === 0) {
-        return { count: 0, medianMs: null, p95Ms: null, maxMs: null };
+        return empty;
       }
+      let median: number;
+      let p95: number;
       if (count <= exactLimit) {
         const sorted = [...exact].sort((left, right) => left - right);
-        return {
-          count,
-          medianMs: medianOfSorted(sorted),
-          p95Ms: nearestRank(sorted, 0.95),
-          maxMs: max,
-        };
+        median = medianOfSorted(sorted);
+        p95 = nearestRank(sorted, 0.95);
+      } else {
+        median = histogramPercentile(bins, count, 0.5, binWidth);
+        p95 = histogramPercentile(bins, count, 0.95, binWidth);
       }
       return {
         count,
-        medianMs: histogramPercentile(bins, count, 0.5),
-        p95Ms: histogramPercentile(bins, count, 0.95),
-        maxMs: max,
-      };
+        [keys.median]: median,
+        [keys.p95]: p95,
+        [keys.max]: max,
+      } as T;
     },
   };
+}
+
+function createDurationSeries(exactLimit: number): DurationSeries {
+  return createSampleSeries<DebugDurationSummary>(
+    exactLimit,
+    histogramBinMs,
+    { median: 'medianMs', p95: 'p95Ms', max: 'maxMs' },
+    emptyDurationSummary(),
+  );
+}
+
+function createSlashSpeedSeries(exactLimit: number): SampleSeries<DebugSpeedSummary> {
+  return createSampleSeries<DebugSpeedSummary>(
+    exactLimit,
+    histogramBinUnitsPerMs,
+    { median: 'medianUnitsPerMs', p95: 'p95UnitsPerMs', max: 'maxUnitsPerMs' },
+    emptySpeedSummary(),
+  );
+}
+
+function emptyDurationSummary(): DebugDurationSummary {
+  return { count: 0, medianMs: null, p95Ms: null, maxMs: null };
+}
+
+function emptySpeedSummary(): DebugSpeedSummary {
+  return { count: 0, medianUnitsPerMs: null, p95UnitsPerMs: null, maxUnitsPerMs: null };
 }
 
 function emptySeries(): DurationSeries {
   return {
     record(): void {},
     summary(): DebugDurationSummary {
-      return { count: 0, medianMs: null, p95Ms: null, maxMs: null };
+      return emptyDurationSummary();
     },
   };
 }
 
-function histogramPercentile(bins: readonly number[], count: number, p: number): number {
+function histogramPercentile(
+  bins: readonly number[],
+  count: number,
+  p: number,
+  binWidth: number,
+): number {
   const rank = Math.ceil(p * count);
   let seen = 0;
   for (let index = 0; index < bins.length; index += 1) {
     seen += bins[index] ?? 0;
     if (seen >= rank) {
-      return index * histogramBinMs;
+      return index * binWidth;
     }
   }
-  return (bins.length - 1) * histogramBinMs;
+  return (bins.length - 1) * binWidth;
 }
 
 function medianOfSorted(sorted: readonly number[]): number {

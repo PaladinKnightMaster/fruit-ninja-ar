@@ -1,8 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import type { PointerState } from '@camera-slice/contracts';
-import type { GameDebugCounters } from '@camera-slice/game-core';
+import type { GameEvent, PointerState } from '@camera-slice/contracts';
+import {
+  DeterministicClock,
+  SeededRandomSource,
+  createPlayableSession,
+  defaultSimulationConfig,
+} from '@camera-slice/game-core';
+import type { GameDebugCounters, PlayableSession } from '@camera-slice/game-core';
 import { describe, expect, it } from 'vitest';
+import { advancePlayableFrame } from './playable-frame';
 import {
   createDebugSessionRecorder,
   downloadDebugSessionReport,
@@ -79,6 +86,29 @@ function buildInput(overrides: Partial<DebugSessionBuildInput> = {}): DebugSessi
 
 function baseInput(nowMs: number): DebugSessionBuildInput {
   return buildInput({ nowMs });
+}
+
+/** One `fruit-sliced` event carrying a real or deliberately bad speed. */
+function sliced(fruitId: string, slashSpeed: number): GameEvent {
+  return {
+    type: 'fruit-sliced',
+    payload: {
+      fruitId,
+      timestampMs: 16,
+      hitPoint: { x: 0.4, y: 0.5 },
+      slashDirection: { x: 1, y: 0 },
+      slashSpeed,
+    },
+  };
+}
+
+/** Same shape, for the other event types that must not reach the summary. */
+function spawned(fruitId: string): GameEvent {
+  return { type: 'fruit-spawned', fruitId };
+}
+
+function missed(fruitId: string): GameEvent {
+  return { type: 'fruit-missed', fruitId };
 }
 
 describe('debug session report', () => {
@@ -396,6 +426,209 @@ describe('debug session report', () => {
     });
   });
 });
+
+describe('debug slash speed summary', () => {
+  it('reports a zero count and null percentiles for a round with no slices', () => {
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+    // Spawn and miss traffic shares the frame with a slice on a busy round.
+    recorder.noteSliceEvents([spawned('fruit-1'), missed('fruit-1')]);
+    const report = recorder.build(baseInput(16));
+
+    // A missing measurement is null, never 0. A fake 0 here would drag a later
+    // reference speed toward "no slash at all" once someone reads this file.
+    expect(report?.slashSpeed).toEqual({
+      count: 0,
+      medianUnitsPerMs: null,
+      p95UnitsPerMs: null,
+      maxUnitsPerMs: null,
+    });
+  });
+
+  it('names the unit of the summary in the legend', () => {
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+    const report = recorder.build(baseInput(16));
+
+    expect(report?.legend.slashSpeed).toContain('normalized gameplay units per millisecond');
+  });
+
+  it('computes median and p95 from the recorded values with the exact-sample method', () => {
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+    recorder.noteSliceEvents([
+      sliced('a', 0.001),
+      sliced('b', 0.002),
+      sliced('c', 0.0025),
+      sliced('d', 0.003),
+      sliced('e', 0.004),
+      sliced('f', 0.005),
+    ]);
+    const report = recorder.build(baseInput(16));
+
+    // Same helpers as `frameTime` / `inferenceTime` / `inputAge`: exact sorted
+    // values below the limit, `medianOfSorted` and `nearestRank` above it.
+    expect(report?.slashSpeed).toEqual({
+      count: 6,
+      medianUnitsPerMs: 0.00275,
+      p95UnitsPerMs: 0.005,
+      maxUnitsPerMs: 0.005,
+    });
+  });
+
+  it('skips a non-finite speed instead of recording it as zero', () => {
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+    recorder.noteSliceEvents([
+      sliced('a', Number.NaN),
+      sliced('b', Number.POSITIVE_INFINITY),
+      sliced('c', 0.004),
+    ]);
+    const report = recorder.build(baseInput(16));
+
+    expect(report?.slashSpeed.count).toBe(1);
+    expect(report?.slashSpeed.medianUnitsPerMs).toBe(0.004);
+    expect(report?.slashSpeed.maxUnitsPerMs).toBe(0.004);
+  });
+
+  it('does not record a negative speed', () => {
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+    recorder.noteSliceEvents([sliced('a', -0.004), sliced('b', 0.002)]);
+    const report = recorder.build(baseInput(16));
+
+    expect(report?.slashSpeed.count).toBe(1);
+    expect(report?.slashSpeed.maxUnitsPerMs).toBe(0.002);
+  });
+
+  it('stays bounded past the exact sample limit and approximates from the histogram', () => {
+    const recorder = createDebugSessionRecorder({ exactSampleLimit: 4 });
+    recorder.begin(0, 0);
+    for (let index = 0; index < 5000; index += 1) {
+      recorder.noteSliceEvents([sliced(`fruit-${index}`, 0.001 + index * 1e-6)]);
+    }
+    const report = recorder.build(baseInput(16));
+
+    // count covers every slice even though only the bounded sample and the
+    // fixed histogram are retained. Exact values below the limit,
+    // `histogramPercentile` above it, with a bin width that must resolve a
+    // slash speed rather than collapse the whole distribution into bin zero.
+    expect(report?.slashSpeed.count).toBe(5000);
+    expect(report?.slashSpeed.maxUnitsPerMs).toBeCloseTo(0.001 + 4999 * 1e-6, 9);
+    expect(report?.slashSpeed.medianUnitsPerMs).toBeCloseTo(0.00349, 12);
+    expect(report?.slashSpeed.p95UnitsPerMs).toBeCloseTo(0.00574, 12);
+  });
+
+  it('ignores slice events before Debug recording starts', () => {
+    const recorder = createDebugSessionRecorder();
+    recorder.noteSliceEvents([sliced('early', 0.004)]);
+    recorder.begin(80, 0);
+    const report = recorder.build(baseInput(96));
+
+    expect(report?.slashSpeed.count).toBe(0);
+  });
+
+  it('records a slice exactly once even when the same fruit id is sliced again', () => {
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+    const first = sliced('fruit-1', 0.004);
+    // game-core only ever emits one `fruit-sliced` per fruit, so a repeat of an
+    // already-recorded id is a double delivery, not a second real slice.
+    recorder.noteSliceEvents([first]);
+    recorder.noteSliceEvents([first, sliced('fruit-1', 0.02)]);
+
+    const report = recorder.build(baseInput(16));
+    expect(report?.slashSpeed.count).toBe(1);
+    expect(report?.slashSpeed.maxUnitsPerMs).toBe(0.004);
+  });
+
+  it('records one speed per fruit across the real game loop', () => {
+    const { clock, session } = sliceSession();
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+
+    // Drive the same call path the frame loop uses, and feed every frame's
+    // events to the recorder once, exactly as the shell does.
+    const deliveries: string[] = [];
+    for (let step = 0; step < 40; step += 1) {
+      clock.advance(16);
+      const sample = step === 4 ? slashSample(0.004) : null;
+      const advanced = advancePlayableFrame(session, sample, clock.nowMs());
+      recorder.noteSliceEvents(advanced.frame.events);
+      for (const event of advanced.frame.events) {
+        if (event.type === 'fruit-sliced') {
+          deliveries.push(event.payload.fruitId);
+        }
+      }
+    }
+    const report = recorder.build(baseInput(clock.nowMs()));
+
+    // The evidence that an event really lands on exactly one frame: across 40
+    // frames game-core delivered each slice id once. The recorder's count must
+    // match that, and the session's own counter must agree with it, so a
+    // double-count could not hide behind a matching pair of wrong numbers.
+    expect(deliveries).toEqual(['left', 'right']);
+    expect(new Set(deliveries).size).toBe(deliveries.length);
+    expect(report?.slashSpeed.count).toBe(session.debugCounters().fruitsSliced);
+    expect(report?.slashSpeed.count).toBe(2);
+    expect(report?.slashSpeed.medianUnitsPerMs).toBe(0.004);
+    expect(report?.slashSpeed.p95UnitsPerMs).toBe(0.004);
+    expect(report?.slashSpeed.maxUnitsPerMs).toBe(0.004);
+  });
+
+  it('records one speed when the same frame is presented twice', () => {
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+    const frame = { events: [sliced('a', 0.004)] };
+    recorder.noteSliceEvents(frame.events);
+    recorder.noteSliceEvents(frame.events);
+    const report = recorder.build(baseInput(16));
+
+    // game-core splices its pending queue, so a replayed frame is a redelivery
+    // rather than a second slice. Deduplicating by fruit id keeps the count at
+    // the number of real slices.
+    expect(report?.slashSpeed.count).toBe(1);
+  });
+});
+
+/**
+ * Real session with two resting fruit and a single horizontal slash, so the
+ * only `fruit-sliced` events come from game-core collision itself.
+ */
+function sliceSession(): { clock: DeterministicClock; session: PlayableSession } {
+  const clock = new DeterministicClock(0);
+  const session = createPlayableSession({
+    clock,
+    random: new SeededRandomSource(1),
+    simulation: {
+      ...defaultSimulationConfig,
+      autoSpawn: false,
+      gravity: 0,
+      missBelowY: 1.2,
+      fruit: { ...defaultSimulationConfig.fruit },
+    },
+  });
+  session.spawnFruit({ id: 'left', position: { x: 0.3, y: 0.5 }, velocity: { x: 0, y: 0 } });
+  session.spawnFruit({ id: 'right', position: { x: 0.7, y: 0.5 }, velocity: { x: 0, y: 0 } });
+  return { clock, session };
+}
+
+function slashSample(speed: number): PointerState {
+  return {
+    sourceTimestampMs: 16,
+    processedTimestampMs: 16,
+    position: { x: 1, y: 0.5 },
+    previousPosition: { x: 0, y: 0.5 },
+    velocity: { x: speed, y: 0 },
+    speed,
+    confidence: 1,
+    trackingState: 'tracked',
+    tipVisibility: null,
+    handScaleM: null,
+    continuous: true,
+    slashActive: true,
+  };
+}
 
 describe('debug client environment', () => {
   it('reads browser, version, and OS from the user agent', () => {

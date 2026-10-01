@@ -284,6 +284,11 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
           ...(latest?.tipVisibility != null ? { tipVisibility: latest.tipVisibility } : {}),
           ...(latest?.handScaleM != null ? { handScaleM: latest.handScaleM } : {}),
         });
+        // The same `events` the renderer presents this frame. game-core splices
+        // its pending queue, so a slice appears on exactly one frame; the
+        // recorder also dedupes by fruit id so a redelivered frame cannot
+        // double-count one speed into the distribution.
+        recorder.noteSliceEvents(advanced.frame.events);
         if (selection.useCamera && camera) {
           const counts = camera.frameCounts();
           recorder.noteVision({
