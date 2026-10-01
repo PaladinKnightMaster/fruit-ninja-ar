@@ -153,8 +153,14 @@ describe('camera capture', () => {
     await capture.open();
 
     expect(video.hidden).toBe(false);
-    expect(video.style.cssText).toContain('160px');
-    expect(video.style.cssText).not.toContain('100%');
+    // The preview fills whatever parent it is attached to rather than carrying
+    // its own fixed box. The dev shell sizes that parent to the capture aspect;
+    // a fixed size here would crop a 16:9 frame inside a 4:3 box, which hid
+    // both lateral active-range edges exactly when the pointer clamped there.
+    // `object-fit: contain` keeps the whole frame visible at any parent size.
+    expect(video.style.cssText).toContain('width:100%');
+    expect(video.style.cssText).toContain('object-fit:contain');
+    expect(video.style.cssText).not.toContain('object-fit:cover');
   });
 
   it('falls back to new video times when requestVideoFrameCallback is missing', async () => {

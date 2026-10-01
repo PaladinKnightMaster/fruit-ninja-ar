@@ -43,9 +43,24 @@ export interface PreviewAnnotationOptions {
 /** The overlay canvas id, so a developer can find it in devtools. */
 export const previewAnnotationCanvasId = 'camera-preview-annotation';
 
-/** Width and height of the shipped debug preview box, from the camera package. */
-const PREVIEW_BOX_WIDTH = 160;
-const PREVIEW_BOX_HEIGHT = 120;
+/**
+ * Width and height of the shipped debug preview box.
+ *
+ * These MUST match `DEBUG_PREVIEW_STYLE` in
+ * `packages/input-camera/src/camera-capture.ts` and `debugPreviewBoxStyle` in
+ * `camera-preview.ts`. The video is positioned by the camera package, the
+ * wrapper and the annotation canvas are sized here, and a mismatch would put
+ * every mark in the wrong place while the overlay still looked plausible.
+ *
+ * 16:9 to match the 1280x720 capture. A 4:3 box with `object-fit: cover` crops
+ * the sides of a 16:9 frame, which hid both lateral active-range edges at frame
+ * x 0.08 and 0.92 exactly when the pointer was clamped there.
+ */
+export const PREVIEW_BOX_WIDTH = 384;
+export const PREVIEW_BOX_HEIGHT = 216;
+
+/** Corner placement shared by the wrapper and the camera package's video style. */
+export const PREVIEW_BOX_STYLE = `position:fixed;right:12px;bottom:12px;width:${PREVIEW_BOX_WIDTH}px;height:${PREVIEW_BOX_HEIGHT}px;`;
 
 /** Colour of the active-range rectangle. Deliberately not a "safe" green. */
 const RANGE_STROKE = 'rgba(120, 200, 255, 0.95)';
@@ -59,20 +74,20 @@ const TEXT_COLOUR = 'rgba(240, 240, 240, 0.95)';
 const TEXT_SHADOW = 'rgba(0, 0, 0, 0.85)';
 
 /** Mark radius in CSS pixels, and the ring drawn around a clamped mark. */
-const MARK_RADIUS_PX = 4;
-const CLAMP_RING_RADIUS_PX = 7;
+const MARK_RADIUS_PX = 6;
+const CLAMP_RING_RADIUS_PX = 11;
 
 /** Line width for the range rectangle, in CSS pixels. */
-const RANGE_LINE_WIDTH_PX = 1;
+const RANGE_LINE_WIDTH_PX = 2;
 
-/** Font for the on-canvas text block. Small: the preview is 160x120. */
-const TEXT_FONT_PX = 7;
+/** Font for the on-canvas text block. Sized for the 384x216 preview. */
+const TEXT_FONT_PX = 11;
 
 /** Padding between the canvas edge and the text block, in CSS pixels. */
-const TEXT_PADDING_PX = 3;
+const TEXT_PADDING_PX = 6;
 
 /** Leading between text lines, in CSS pixels. */
-const TEXT_LINE_HEIGHT_PX = 8;
+const TEXT_LINE_HEIGHT_PX = 13;
 
 /** Horizontal inset of the range label along the top of the rectangle, in frame units. */
 const RANGE_LABEL_INSET_X = 0.04;

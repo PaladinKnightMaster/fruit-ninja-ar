@@ -28,9 +28,21 @@ export function captureVideoConstraints(): MediaTrackConstraints {
   };
 }
 
-/** Small corner preview. It is not the game background. */
+/**
+ * Corner preview. It is not the game background.
+ *
+ * The aspect matches the 1280x720 capture on purpose. A 4:3 box with
+ * `object-fit: cover` crops the sides of a 16:9 frame, which hid both lateral
+ * active-range edges (frame x 0.08 and 0.92) exactly when the pointer was
+ * clamped there. Matching the source aspect means the whole frame is visible,
+ * so a mark at its true position is where the hand actually is.
+ *
+ * `width`/`height` are 100% so the video fills whatever parent it is attached
+ * to. The dev shell wraps it in a box sized to match, and absolute percentages
+ * are correct whether that parent is that box or the document body.
+ */
 const DEBUG_PREVIEW_STYLE =
-  'position:fixed;right:12px;bottom:12px;width:160px;height:120px;object-fit:cover;z-index:3;';
+  'position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;z-index:3;';
 
 export interface CameraFrame {
   video: HTMLVideoElement;

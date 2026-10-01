@@ -1,3 +1,5 @@
+import { PREVIEW_BOX_STYLE } from './preview-canvas';
+
 /** Live camera stays hidden until a developer turns this on. */
 export const cameraPreviewDefaultEnabled = false;
 
@@ -33,8 +35,10 @@ export function createCameraPreviewWrapper(options?: {
   const canvas = options?.createCanvas?.() ?? document.createElement('canvas');
   container.id = cameraPreviewWrapperId;
   // `position: fixed` matches where the package parks the video, so the wrapper
-  // sits in the same corner and the canvas covers it exactly.
-  container.style.cssText = 'position:fixed;right:12px;bottom:12px;width:160px;height:120px;z-index:3;';
+  // sits in the same corner and the canvas covers it exactly. The size is the
+  // shared constant so the wrapper, the annotation canvas, and the package's
+  // video style cannot drift apart.
+  container.style.cssText = `${PREVIEW_BOX_STYLE}z-index:3;`;
   container.append(canvas);
   return { wrapper: container, canvas };
 }
