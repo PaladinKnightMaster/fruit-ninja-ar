@@ -110,6 +110,38 @@ export const sparkDurationMs = 260;
  */
 export const sparkSpeedPerMs = 0.0004;
 
+/**
+ * Weight of the perpendicular term in the burst centre,
+ * `normalize(d + forwardBias * perpendicular(d))`. Zero would put every spark
+ * exactly on the cut; higher values lean the fan further off it. Above 1 the
+ * perpendicular would dominate and the burst would read as spreading across the
+ * blade instead of along it, so this stays a fraction.
+ * UNMEASURED STARTING VALUE.
+ */
+export const forwardBias = 0.45;
+
+/**
+ * Rotation applied to the biased direction, in radians, per spark slot. The
+ * burst fans around the cut rather than lining up with it, so it reads as a
+ * scatter instead of a line. UNMEASURED STARTING VALUE.
+ */
+export const sparkSpreadAngles: readonly number[] = [-0.7, 0.45];
+
+/**
+ * Fraction of `sparkSpeedPerMs` used along the blade. Across the blade the
+ * burst keeps full length, so it stays short where the fruit was cut and long
+ * across it. At 1 the cut has no visible effect on the burst.
+ * UNMEASURED STARTING VALUE.
+ */
+export const sparkSquashAlong = 0.62;
+
+/**
+ * Cut used when a hit carries a zero-length or non-finite `slashDirection`.
+ * Offsets must stay finite because they become entity positions, so the burst
+ * falls back to a fixed axis rather than propagating `NaN`.
+ */
+export const sparkFallbackSlashDirection = { x: 1, y: 0 } as const;
+
 /** Gameplay-space radius of one trail bead. Not a collider. */
 export const trailMarkerRadius = 0.01;
 
