@@ -1,6 +1,7 @@
 import type { FruitState, GameEvent, PointerState } from '@camera-slice/contracts';
 import { describe, expect, it } from 'vitest';
 import { hitFeedbackDurationMs } from './scene-config';
+import { sparkSpeedScale } from './effects';
 import {
   colliderRadiusFor,
   presentActiveFruits,
@@ -40,7 +41,7 @@ function pointer(overrides: Partial<PointerState> = {}): PointerState {
   };
 }
 
-function slicedEvent(fruitId = 'fruit-1'): GameEvent {
+function slicedEvent(fruitId = 'fruit-1', slashSpeed = 0.00173): GameEvent {
   return {
     type: 'fruit-sliced',
     payload: {
@@ -48,7 +49,7 @@ function slicedEvent(fruitId = 'fruit-1'): GameEvent {
       timestampMs: 20,
       hitPoint: { x: 0.4, y: 0.5 },
       slashDirection: { x: 0, y: 1 },
-      slashSpeed: 0.01,
+      slashSpeed,
     },
   };
 }
@@ -109,6 +110,7 @@ describe('presentHitFeedback', () => {
         fruitId: 'fruit-1',
         position: { x: 0.4, y: 0.5 },
         slashDirection: { x: 0, y: 1 },
+        slashSpeed: 0.00173,
         colliderRadius: 0.08,
         hideAtMs: 1_000 + hitFeedbackDurationMs,
       },
@@ -180,6 +182,47 @@ describe('presentHitFeedback', () => {
       2,
     );
     expect(hits.map((hit) => hit.fruitId)).toEqual(['a', 'b']);
+  });
+
+  it('copies slashSpeed from the event so the burst can scale its intensity', () => {
+    const hits = presentHitFeedback(
+      [],
+      [slicedEvent('a', 0.00918), slicedEvent('b', 0.001)],
+      () => 0.08,
+      0,
+      hitFeedbackDurationMs,
+      8,
+    );
+    expect(hits.map((hit) => [hit.fruitId, hit.slashSpeed])).toEqual([
+      ['a', 0.00918],
+      ['b', 0.001],
+    ]);
+  });
+
+  it('replaces a non-finite slashSpeed with 0 and lets the clamp decide', () => {
+    // The event value is untrusted at this boundary. Storing 0 rather than NaN
+    // keeps the visual arithmetic clean; `sparkSpeedScale` then floors it, so
+    // the burst is weak but never non-finite.
+    for (const slashSpeed of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const hits = presentHitFeedback(
+        [],
+        [slicedEvent('a', slashSpeed)],
+        () => 0.08,
+        0,
+        hitFeedbackDurationMs,
+        8,
+      );
+      expect(hits).toHaveLength(1);
+      expect(hits[0]?.slashSpeed).toBe(0);
+    }
+  });
+
+  it('keeps a negative slashSpeed so the clamp sees it rather than a cleaned value', () => {
+    const hits = presentHitFeedback([], [slicedEvent('a', -0.01)], () => 0.08, 0, hitFeedbackDurationMs, 8);
+    // Negative is finite, so it is copied verbatim. `sparkSpeedScale` owns the
+    // decision, and returns the neutral 1 rather than a floor or a NaN.
+    expect(hits[0]?.slashSpeed).toBe(-0.01);
+    expect(sparkSpeedScale(hits[0]?.slashSpeed ?? Number.NaN)).toBe(1);
   });
 });
 

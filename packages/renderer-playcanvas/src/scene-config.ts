@@ -105,10 +105,40 @@ export const flashDurationMs = 140;
 export const sparkDurationMs = 260;
 
 /**
- * Spark drift in gameplay units per millisecond.
+ * Spark drift in gameplay units per millisecond, before intensity scaling.
  * Not a simulation velocity and not read by collision.
  */
 export const sparkSpeedPerMs = 0.0004;
+
+/**
+ * A median slice. Below this a slice is weaker than typical, above stronger.
+ *
+ * MEASURED, on one player, one machine, one browser, in debug mode with a
+ * visible overlay. Two independent camera captures recorded 101 real slices:
+ * median 0.00164 then 0.00173, p95 0.00342 then 0.00343, max 0.00576 then
+ * 0.00918. Median and p95 agree across the two rounds, so this is a stable
+ * distribution for that setup. It is NOT validated across other players,
+ * devices, or lighting, and no capture can say whether the result feels better.
+ * Units are normalized gameplay units per millisecond, the same unit as
+ * `PointerState.speed` and `SlashConfig.minSpeed`. Source:
+ * `docs/05-delivery/07-tracking-measurements.md`.
+ */
+export const sparkReferenceSpeed = 0.00173;
+
+/**
+ * Floor on the intensity scale, so a barely-threshold slice still reads. A
+ * scale of 0 would be invisible sparks, which reads as a slice that did not
+ * register when it did. `SlashConfig.minSpeed` is 0.001, which scales to 0.58
+ * here, so a real threshold slice sits above this floor anyway.
+ */
+export const sparkMinSpeedScale = 0.5;
+
+/**
+ * Ceiling on the intensity scale. Required, not stylistic: the observed maximum
+ * was 0.00918, which is 5.3x the reference. Without this clamp one unusually
+ * hard swipe flings sparks across the whole play area.
+ */
+export const sparkMaxSpeedScale = 2.0;
 
 /**
  * Weight of the perpendicular term in the burst centre,

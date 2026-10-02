@@ -3,6 +3,9 @@ import { gameplayPerpendicular, isFiniteVec } from './gameplay-space';
 import {
   crossSpread,
   sparkFallbackSlashDirection,
+  sparkMaxSpeedScale,
+  sparkMinSpeedScale,
+  sparkReferenceSpeed,
   sparkSpeedPerMs,
   sparkSpreadAngles,
   sparkSquashAlong,
@@ -24,18 +27,59 @@ export function feedbackAgeMs(hideAtMs: number, nowMs: number, durationMs: numbe
 }
 
 /**
- * What a spark burst needs from its hit. `slashDirection` is the cut from the
- * `fruit-sliced` event, carried through `HitFeedbackVisual`. It may be
- * zero-length or non-finite; that falls back to a fixed axis rather than
- * producing a `NaN` offset, because offsets become entity positions.
+ * What a spark burst needs from its hit. Both fields are copied from the
+ * `fruit-sliced` event through `HitFeedbackVisual`.
+ *
+ * `slashDirection` is the cut. It may be zero-length or non-finite; that falls
+ * back to a fixed axis rather than producing a `NaN` offset, because offsets
+ * become entity positions.
+ *
+ * `slashSpeed` is normalized gameplay units per millisecond, the same unit as
+ * `PointerState.speed`. It sets burst intensity and may be any finite value,
+ * including a negative one, because the event is untrusted at this boundary.
  *
  * `HitFeedbackVisual` satisfies this structurally, so `placeSparks` passes the
- * visual it already holds. Deliberately no slash speed: intensity scaling
- * needs a recorded slash-speed distribution, and no debug session has captured
- * one, so adding it now would mean inventing the constant that sets it.
+ * visual it already holds.
  */
 export interface SparkBurstSource {
   slashDirection: NormalizedGameplayVec2;
+  slashSpeed: number;
+}
+
+/**
+ * Intensity multiplier for one burst, from how hard the player actually sliced:
+ * `clamp(slashSpeed / sparkReferenceSpeed, sparkMinSpeedScale, sparkMaxSpeedScale)`.
+ *
+ * A non-finite or negative speed returns a neutral `1` rather than the floor.
+ * This is a deliberate exception to the repo's usual absent-is-null rule, and
+ * the reason is that `0` would be the wrong answer twice over. A zero scale is
+ * invisible sparks, which reads on screen as "the slice did not register" when
+ * it did — the feedback would actively lie about a real hit. Returning `null`
+ * would not help either: the caller still needs a magnitude to place a pooled
+ * entity, and a null here would only defer the decision to a place that has
+ * less context than this one. Neutral-and-unremarkable is the honest default
+ * for a value that is missing: the burst looks exactly like an average slice,
+ * which is unremarkable and claims nothing. The value never leaves the
+ * renderer, is never displayed, and is never recorded, so there is no
+ * null-versus-zero ambiguity downstream for anyone to be misled about.
+ *
+ * The clamp is a measured bound, not a safety net bolted on later. The observed
+ * maximum was 0.00918, which is 5.3x the reference, so without the ceiling a
+ * single unusually hard swipe would drift sparks at 5.31x and fling them out of
+ * the play area.
+ */
+export function sparkSpeedScale(slashSpeed: number): number {
+  if (!Number.isFinite(slashSpeed) || slashSpeed < 0) {
+    return 1;
+  }
+  if (!(sparkReferenceSpeed > 0)) {
+    return 1;
+  }
+  const raw = slashSpeed / sparkReferenceSpeed;
+  if (!Number.isFinite(raw)) {
+    return sparkMaxSpeedScale;
+  }
+  return Math.min(sparkMaxSpeedScale, Math.max(sparkMinSpeedScale, raw));
 }
 
 /**
@@ -43,6 +87,10 @@ export interface SparkBurstSource {
  * hit point. Slot selects the spread angle, so every spark of a hit travels in
  * a direction derived from that hit's cut instead of a fixed table. A
  * horizontal swipe and a vertical swipe therefore produce different spread.
+ *
+ * Drift distance is scaled by `sparkSpeedScale`, so a hard swipe reads stronger
+ * than a barely-threshold one. Only the magnitude changes; the direction,
+ * squash, and spark count are untouched.
  *
  * Returns null only when the inputs cannot yield a usable offset, which happens
  * before any spark is placed.
@@ -75,7 +123,10 @@ export function sparkOffset(
   }
   const alongBlade = emitted.x * cut.x + emitted.y * cut.y;
   const acrossBlade = emitted.x * normal.x + emitted.y * normal.y;
-  const distance = sparkSpeedPerMs * ageMs;
+  // Intensity scales magnitude only. A median slice is exactly `sparkSpeedPerMs`
+  // and the ceiling is `sparkMaxSpeedScale` times that, so a clamped burst
+  // stays on screen for the whole spark lifetime.
+  const distance = sparkSpeedPerMs * sparkSpeedScale(source.slashSpeed) * ageMs;
   const alongDistance = alongBlade * distance * sparkSquashAlong;
   const acrossDistance = acrossBlade * distance;
 

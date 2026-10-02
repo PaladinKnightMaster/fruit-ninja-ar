@@ -25,6 +25,14 @@ export interface HitFeedbackVisual {
   fruitId: string;
   position: NormalizedGameplayVec2;
   slashDirection: NormalizedGameplayVec2;
+  /**
+   * The event's slash speed in normalized gameplay units per millisecond, the
+   * same unit as `PointerState.speed` and `SlashConfig.minSpeed`. It is a
+   * read-only copy: `sparkSpeedScale` in `./effects` owns the mapping to burst
+   * intensity and the clamp, so this is presentation data rather than a
+   * re-derivation of anything gameplay already decided.
+   */
+  slashSpeed: number;
   colliderRadius: number;
   /** Presentation clock time when this split hides, in milliseconds. */
   hideAtMs: number;
@@ -159,6 +167,11 @@ export function presentHitFeedback(
       fruitId: payload.fruitId,
       position: { x: payload.hitPoint.x, y: payload.hitPoint.y },
       slashDirection: finiteDirection(payload.slashDirection),
+      // A non-finite speed becomes 0, which `sparkSpeedScale` then floors to the
+      // minimum scale: a weak but visible burst rather than `NaN` coordinates.
+      // A finite value is copied verbatim, including a negative one, so the
+      // clamp is the single place that decides what an odd speed means.
+      slashSpeed: Number.isFinite(payload.slashSpeed) ? payload.slashSpeed : 0,
       colliderRadius: radius,
       hideAtMs: nowMs + durationMs,
     });

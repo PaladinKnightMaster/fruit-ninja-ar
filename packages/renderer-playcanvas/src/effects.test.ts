@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { NormalizedGameplayVec2 } from '@camera-slice/contracts';
-import { feedbackAgeMs, sparkOffset } from './effects';
+import { feedbackAgeMs, sparkOffset, sparkSpeedScale } from './effects';
 import type { SparkBurstSource } from './effects';
 import {
   crossSpread,
   sparksPerHit,
   sparkDurationMs,
+  sparkMaxSpeedScale,
+  sparkMinSpeedScale,
+  sparkReferenceSpeed,
   sparkSpeedPerMs,
   sparkSpreadAngles,
   sparkSquashAlong,
@@ -13,8 +16,24 @@ import {
 
 const ageMs = 100;
 
-function cut(x: number, y: number): SparkBurstSource {
-  return { slashDirection: { x, y } };
+/**
+ * Hardest speed in the 101 recorded slices. 5.3x the reference, so it is the
+ * case the ceiling exists for.
+ */
+const observedMaxSlashSpeed = 0.00918;
+
+/** A cut at the measured median speed, so intensity scaling is neutral at 1.0. */
+function cut(x: number, y: number, slashSpeed = sparkReferenceSpeed): SparkBurstSource {
+  return { slashDirection: { x, y }, slashSpeed };
+}
+
+function driftOf(source: SparkBurstSource, slot: number, age: number): number {
+  const offset = sparkOffset(source, slot, age);
+  expect(offset).not.toBeNull();
+  if (!offset) {
+    return 0;
+  }
+  return Math.hypot(offset.x, offset.y);
 }
 
 function meanOffset(source: SparkBurstSource, slots: number, age: number): NormalizedGameplayVec2 {
@@ -139,7 +158,7 @@ describe('sparks', () => {
     ];
     for (const slashDirection of broken) {
       for (let slot = 0; slot < sparksPerHit; slot += 1) {
-        const offset = sparkOffset({ slashDirection }, slot, ageMs);
+        const offset = sparkOffset({ slashDirection, slashSpeed: sparkReferenceSpeed }, slot, ageMs);
         expect(offset).not.toBeNull();
         expect(offset && Number.isFinite(offset.x) && Number.isFinite(offset.y)).toBe(true);
       }
@@ -162,5 +181,81 @@ describe('sparks', () => {
     }
     expect(sparkOffset(cut(1, 0), 0, -1)).toBeNull();
     expect(sparkOffset(cut(1, 0), 0, Number.NaN)).toBeNull();
+  });
+});
+
+describe('speed-scaled intensity', () => {
+  it('maps the measured median speed to a neutral scale of 1.0', () => {
+    expect(sparkSpeedScale(sparkReferenceSpeed)).toBeCloseTo(1, 12);
+  });
+
+  it('clamps at the ceiling, so the hardest observed slice cannot over-drift', () => {
+    // Without the clamp this returns 5.31, and the spark travels 5.31x further.
+    const unclamped = observedMaxSlashSpeed / sparkReferenceSpeed;
+    expect(unclamped).toBeGreaterThan(sparkMaxSpeedScale);
+    expect(sparkSpeedScale(observedMaxSlashSpeed)).toBe(sparkMaxSpeedScale);
+
+    // Compare against the same cut and slot at the reference, where the scale is
+    // exactly 1, so the fan direction and squash cancel out of the ratio.
+    const atReference = driftOf(cut(1, 0, sparkReferenceSpeed), 0, ageMs);
+    const atCeiling = driftOf(cut(1, 0, observedMaxSlashSpeed), 0, ageMs);
+    expect(atCeiling / atReference).toBeCloseTo(sparkMaxSpeedScale, 12);
+    // The clamp is what turns 5.31 into 2.0. Without it this ratio is 5.31.
+    expect(atCeiling / atReference).toBeLessThan(unclamped);
+
+    // A p95 slice (0.00343) scales to 1.98, so a clamped max slice drifts
+    // essentially as far as a typical hard one rather than much further.
+    const atP95 = driftOf(cut(1, 0, 0.00343), 0, ageMs);
+    expect(atCeiling).toBeGreaterThan(atP95);
+    expect(atCeiling / atP95).toBeCloseTo(sparkMaxSpeedScale / (0.00343 / sparkReferenceSpeed), 6);
+  });
+
+  it('clamps at the floor, so a barely-threshold slice still reads', () => {
+    // SlashConfig.minSpeed is 0.001. At the reference that is 0.58, above the
+    // 0.5 floor, so a threshold slice is visible rather than vanishing.
+    expect(sparkSpeedScale(0.001)).toBeCloseTo(0.001 / sparkReferenceSpeed, 12);
+    expect(sparkSpeedScale(0.001)).toBeGreaterThan(sparkMinSpeedScale);
+
+    // Below the threshold, if one ever reached the renderer, the floor holds.
+    expect(sparkSpeedScale(0.0001)).toBe(sparkMinSpeedScale);
+    expect(sparkSpeedScale(0)).toBe(sparkMinSpeedScale);
+  });
+
+  it('falls back to a neutral scale for a non-finite or negative speed', () => {
+    // Not 0. A zero scale is invisible sparks, which reads as a slice that did
+    // not register when it did. Neutral is the honest default here.
+    for (const slashSpeed of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -0.01]) {
+      expect(sparkSpeedScale(slashSpeed)).toBe(1);
+
+      const offset = sparkOffset({ slashDirection: { x: 1, y: 0 }, slashSpeed }, 0, ageMs);
+      expect(offset).not.toBeNull();
+      expect(offset && Number.isFinite(offset.x) && Number.isFinite(offset.y)).toBe(true);
+    }
+  });
+
+  it('drifts further the harder the slice, for the same age and slot', () => {
+    const soft = driftOf(cut(1, 0, 0.001), 0, ageMs);
+    const median = driftOf(cut(1, 0, sparkReferenceSpeed), 0, ageMs);
+    const p95 = driftOf(cut(1, 0, 0.00343), 0, ageMs);
+
+    expect(soft).toBeLessThan(median);
+    expect(median).toBeLessThan(p95);
+    // The ratio is the scale ratio, so this is a magnitude claim and not a
+    // coincidence of the fan angles.
+    expect(median / soft).toBeCloseTo(sparkReferenceSpeed / 0.001, 6);
+  });
+
+  it('keeps the strongest burst inside the play area at the maximum scale', () => {
+    const maxDrift = sparkSpeedPerMs * sparkMaxSpeedScale * sparkDurationMs;
+    // Half the gameplay height in the weaker axis, so a clamped burst from any
+    // hit point still lands on screen.
+    expect(maxDrift).toBeLessThan(0.5);
+
+    for (let slot = 0; slot < sparksPerHit; slot += 1) {
+      for (const speed of [observedMaxSlashSpeed, Number.POSITIVE_INFINITY, 1, 1e6]) {
+        const drift = driftOf(cut(1, 0, speed), slot, sparkDurationMs);
+        expect(drift).toBeLessThanOrEqual(maxDrift);
+      }
+    }
   });
 });
