@@ -108,6 +108,15 @@ const INDEX_CHAIN_WIDTH_PX = 2;
 const LANDMARK_DOT_FILL = 'rgba(200, 240, 220, 0.8)';
 const LANDMARK_DOT_RADIUS_PX = 2;
 
+/**
+ * Panel background.
+ *
+ * Opaque dark, close to the game's own background so the panel does not read
+ * as a separate window. The wireframe and the annotation are the only things
+ * that should be legible on it.
+ */
+const PANEL_BACKGROUND = 'rgba(14, 16, 22, 0.92)';
+
 /** Font for the on-canvas text block. Sized for the 384x216 preview. */
 const TEXT_FONT_PX = 11;
 
@@ -180,13 +189,22 @@ export function mountPreviewAnnotation(options: PreviewAnnotationOptions): Previ
     }
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, width, height);
+    // Opaque, because this panel no longer has a camera image behind it. It
+    // would otherwise draw a thin wireframe directly over the running game,
+    // which is both hard to read and a different privacy posture than ADR-018
+    // intends: the panel is a diagram, not an overlay on live play.
+    context.fillStyle = PANEL_BACKGROUND;
+    context.fillRect(0, 0, width, height);
     return { width, height };
   }
 
   /**
-   * Map a frame-space coordinate onto the canvas, accounting for the part of
-   * the frame the `cover` crop hides. A frame coordinate outside the visible
-   * band has no honest position on screen, so it is not drawn.
+   * Frame coordinates to panel pixels.
+   *
+   * The panel shows the whole frame, so this is a straight 1:1 scale. A
+   * coordinate outside the frame is not drawn rather than clamped: that would
+   * mean the geometry disagreed with the frame, and drawing it at the edge
+   * would hide the disagreement.
    */
   /**
    * Frame coordinates to panel pixels.

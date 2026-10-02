@@ -210,6 +210,8 @@ class FakeContext {
   /** Every `moveTo`/`lineTo` pair, in panel pixels. */
   lines: { from: { x: number; y: number }; to: { x: number; y: number } }[] = [];
   current: { x: number; y: number } = { x: 0, y: 0 };
+  /** Opaque panel-background fills, tracked apart from drawn content. */
+  backgroundCount = 0;
 
   save(): void {}
   restore(): void {}
@@ -223,6 +225,12 @@ class FakeContext {
   }
   fill(): void {
     this.drawCount += 1;
+  }
+  fillRect(): void {
+    // The panel background is an opaque fill, not a draw, so it is counted
+    // separately: a test asserting the annotation actually drew something must
+    // not be satisfied by the background alone.
+    this.backgroundCount += 1;
   }
   stroke(): void {
     this.drawCount += 1;
