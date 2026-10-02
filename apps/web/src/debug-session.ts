@@ -39,6 +39,25 @@ const histogramBinCount = 10_000;
 /** Gameplay y of the vertical center. +y is down. */
 export const gameplayVerticalCenterY = 0.5;
 
+/**
+ * Vertical bands, in gameplay space (+y down), matching the analysis docs
+ * (`docs/05-delivery/07-tracking-measurements.md`) so an existing per-band table
+ * carries over. Fixed at five, so the aggregate below cannot grow with a round.
+ *
+ * Edge convention, pinned by a test: a band owns `top <= y < bottom`, and the
+ * last band also owns `y === 1.0` so the bottom edge of the play area counts.
+ * A pointer exactly on a shared edge therefore belongs to the higher band and
+ * no row can land in two bands. The other convention would move every
+ * borderline row between neighbours without changing any total.
+ */
+export const debugLossBands = [
+  { top: 0.0, bottom: 0.25 },
+  { top: 0.25, bottom: 0.5 },
+  { top: 0.5, bottom: 0.75 },
+  { top: 0.75, bottom: 0.95 },
+  { top: 0.95, bottom: 1.0 },
+] as const;
+
 const trackingStates = ['searching', 'tracked', 'temporarily-lost', 'lost'] as const;
 
 export type DebugInputMode = 'camera' | 'mouse';
@@ -103,6 +122,22 @@ export interface DebugRecordedConfig {
   mirrorX: boolean;
 }
 
+/**
+ * One vertical band's tracking loss, aggregated as the round ran.
+ *
+ * `sampleCount` counts every recorded sample whose pointer `y` fell in this
+ * band, including rows the timeline ring buffer has already discarded.
+ * `untrackedCount` is the subset whose tracking state was not `tracked`, and
+ * `untrackedRatio` divides the two. A ratio of `0` and a count of `0` are
+ * different claims: `0` means "sampled and tracked", `null` means "no sample
+ * ever landed here".
+ */
+export interface DebugLossBandAggregate {
+  sampleCount: number;
+  untrackedCount: number;
+  untrackedRatio: number | null;
+}
+
 export interface DebugSessionReport {
   schema: 'camera-slice.debug-session.v1';
   legend: {
@@ -111,6 +146,7 @@ export interface DebugSessionReport {
     inputAgeMs: string;
     frameMs: string;
     slashSpeed: string;
+    lossByBand: string;
   };
   device: DebugClientEnvironment;
   viewport: { width: number; height: number; devicePixelRatio: number };
@@ -159,6 +195,18 @@ export interface DebugSessionReport {
    * They stay after `spawnApexes()` drops older rows.
    */
   spawnApexAggregates: SpawnApexAggregates;
+  /**
+   * Per-band tracking loss over every sample of the round.
+   *
+   * Aggregated in `noteGameplay`, where every sample passes, rather than from
+   * `timeline`, which is a ring buffer holding only the latest
+   * `timelineCapacity` rows. After a wrap the timeline is a suffix of the
+   * round, so a band figure computed from it is a windowed number that is not
+   * comparable with a whole-round figure from a shorter round.
+   */
+  lossByBand: DebugLossBandAggregate[];
+  /** Samples that recorded no finite `pointerY` and so reached no band. */
+  samplesWithoutPosition: number;
   timelineCapacity: number;
   timelineSamplesDropped: number;
   timeline: DebugTimelineSample[];
@@ -265,6 +313,99 @@ interface OpenSample {
 }
 
 /**
+ * Fixed-size per-band loss counters for one round.
+ *
+ * Five bands, two counters each, for the life of the round. Nothing here grows
+ * with the sample count, so a long round costs the same memory as a short one.
+ */
+interface BandLossCounters {
+  sampleCounts: number[];
+  untrackedCounts: number[];
+  withoutPosition: number;
+}
+
+/**
+ * Fold one sample into the aggregate.
+ *
+ * A sample with no finite `pointerY` reaches no band. Counting it as untracked
+ * would invent a loss figure for a band the pointer was never measured in, and
+ * counting it as tracked would hide the exclusion, so it is counted on its own
+ * and the reader is told how many rows that was.
+ */
+function recordBandLoss(
+  counters: BandLossCounters,
+  pointerY: number | null,
+  trackingState: TrackingState | null,
+): void {
+  if (pointerY === null) {
+    counters.withoutPosition += 1;
+    return;
+  }
+  const index = lossBandIndex(pointerY);
+  if (index < 0) {
+    counters.withoutPosition += 1;
+    return;
+  }
+  counters.sampleCounts[index] = (counters.sampleCounts[index] ?? 0) + 1;
+  if (trackingState !== 'tracked') {
+    counters.untrackedCounts[index] = (counters.untrackedCounts[index] ?? 0) + 1;
+  }
+}
+
+/**
+ * Index of the band owning `y`, or `-1` when it falls outside every band.
+ *
+ * A finite `y` outside [0, 1] cannot be attributed to a band, so it is
+ * reported as an unpositioned sample rather than silently clamped into an edge
+ * band that was never observed.
+ */
+function lossBandIndex(y: number): number {
+  for (let index = 0; index < debugLossBands.length; index += 1) {
+    const band = debugLossBands[index];
+    const last = index === debugLossBands.length - 1;
+    if (band === undefined || y < band.top || y > band.bottom) {
+      continue;
+    }
+    // The last band is closed at 1.0; every other band is closed at its bottom,
+    // so a shared edge belongs to the higher band and no row lands in two.
+    if (!last && y >= band.bottom) {
+      continue;
+    }
+    return index;
+  }
+  return -1;
+}
+
+function emptyBandLossCounters(): BandLossCounters {
+  return {
+    sampleCounts: new Array<number>(debugLossBands.length).fill(0),
+    untrackedCounts: new Array<number>(debugLossBands.length).fill(0),
+    withoutPosition: 0,
+  };
+}
+
+function clearBandLossCounters(counters: BandLossCounters): void {
+  for (let index = 0; index < debugLossBands.length; index += 1) {
+    counters.sampleCounts[index] = 0;
+    counters.untrackedCounts[index] = 0;
+  }
+  counters.withoutPosition = 0;
+}
+
+/** Copy the counters out, so a later round cannot mutate a built report. */
+function copyBandLoss(counters: BandLossCounters): DebugLossBandAggregate[] {
+  return debugLossBands.map((_band, index) => {
+    const sampleCount = finiteCount(counters.sampleCounts[index] ?? 0);
+    const untrackedCount = finiteCount(counters.untrackedCounts[index] ?? 0);
+    return {
+      sampleCount,
+      untrackedCount,
+      untrackedRatio: sampleCount > 0 ? untrackedCount / sampleCount : null,
+    };
+  });
+}
+
+/**
  * Bounded round recorder. Aggregates cover every sample taken while Debug is
  * on. The timeline keeps the latest rows. Nothing here uploads.
  */
@@ -303,6 +444,7 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
   let seenState = false;
   let transitions = 0;
   const trackingTimeMs = emptyTrackingTime();
+  const bandLoss = emptyBandLossCounters();
   let lastSourceTimestampMs = Number.NaN;
   let submittedBaseline: number | null = null;
   let skippedBaseline = 0;
@@ -332,6 +474,7 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
     seenState = false;
     transitions = 0;
     clearTrackingTime(trackingTimeMs);
+    clearBandLossCounters(bandLoss);
     lastSourceTimestampMs = Number.NaN;
     submittedBaseline = null;
     skippedBaseline = 0;
@@ -390,6 +533,11 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
       inputMode = sample.inputMode;
       const state = sample.pointer?.trackingState ?? 'searching';
       advanceTracking(sample.nowMs, state);
+      const pointerY = finiteOrNull(sample.pointer?.position.y);
+      // Aggregated here, where every sample of the round passes. Doing this in
+      // `build` would only ever see the rows the timeline ring buffer retained,
+      // which after a wrap is the tail of the round rather than the round.
+      recordBandLoss(bandLoss, pointerY, sample.pointer ? state : null);
       const age = inputAgeMs(sample.pointer);
       if (sample.pointer && age !== null && sample.pointer.sourceTimestampMs !== lastSourceTimestampMs) {
         inputAge.record(age);
@@ -406,7 +554,7 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
           inputAgeMs: age,
           trackingState: sample.pointer ? state : null,
           pointerX: finiteOrNull(sample.pointer?.position.x),
-          pointerY: finiteOrNull(sample.pointer?.position.y),
+          pointerY,
           activeFruitCount: finiteCount(sample.activeFruitCount),
           confidence: finiteOrNull(sample.confidence),
           tipVisibility: finiteOrNull(sample.tipVisibility),
@@ -511,6 +659,8 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
           frameMs: 'Milliseconds from the PlayCanvas update callback through frameend.',
           slashSpeed:
             'fruit-sliced slashSpeed, in normalized gameplay units per millisecond. Same unit as PointerState.speed and SlashConfig.minSpeed. count covers every slice this round; a null percentile means no slice was recorded, never a speed of zero.',
+          lossByBand:
+            'lossByBand covers the whole round: each band counts every recorded sample with a finite pointerY in that vertical band, including samples the timeline has already discarded. It is not derived from the timeline rows, so it stays comparable between a short round and one long enough to wrap the ring buffer. The timeline is the opposite: once timelineSamplesDropped is above zero it is a suffix of the round, not the whole round, and per-band figures read from it are windowed. A band owns top <= y < bottom and the last band also owns y = 1.00, so a row on a shared edge counts once, in the higher band. samplesWithoutPosition counts samples that recorded no finite pointerY and reached no band at all; they are never folded into one, so the aggregate covers fewer samples than the round held whenever that count is above zero. A null untrackedRatio means no sample landed in that band, which is not the same as a ratio of zero.',
         },
         device: input.environment,
         viewport: input.viewport,
@@ -548,6 +698,8 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
         fruitsNeverReachedCenter: apex.neverReachedCenter,
         spawnApexes: apex.rows,
         spawnApexAggregates: copyApexAggregates(input.spawnApexAggregates),
+        lossByBand: copyBandLoss(bandLoss),
+        samplesWithoutPosition: bandLoss.withoutPosition,
         timelineCapacity,
         timelineSamplesDropped: dropped,
         timeline,

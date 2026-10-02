@@ -12,11 +12,17 @@ import { describe, expect, it } from 'vitest';
 import { advancePlayableFrame } from './playable-frame';
 import {
   createDebugSessionRecorder,
+  debugLossBands,
   downloadDebugSessionReport,
   gameplayVerticalCenterY,
   readDebugClientEnvironment,
 } from './debug-session';
-import type { DebugDownloadEnv, DebugSessionBuildInput, DebugSessionReport } from './debug-session';
+import type {
+  DebugDownloadEnv,
+  DebugLossBandAggregate,
+  DebugSessionBuildInput,
+  DebugSessionReport,
+} from './debug-session';
 
 function pointer(overrides: Partial<PointerState> = {}): PointerState {
   return {
@@ -629,6 +635,243 @@ function slashSample(speed: number): PointerState {
     slashActive: true,
   };
 }
+
+describe('debug per-band loss aggregate', () => {
+  /** Midpoint of each band, so every sample lands unambiguously inside one band. */
+  const bandMidpoints = [0.125, 0.375, 0.625, 0.85, 0.975];
+
+  /**
+   * A non-null report, so an assertion can reach a band without an optional
+   * chain that would silently pass on a missing field.
+   */
+  function builtReport(
+    recorder: ReturnType<typeof createDebugSessionRecorder>,
+    nowMs: number,
+  ): DebugSessionReport {
+    const report = recorder.build(baseInput(nowMs));
+    expect(report).not.toBeNull();
+    if (!report) {
+      throw new Error('Expected a report.');
+    }
+    return report;
+  }
+
+  /** One recorded frame: a pointer at `y` in `state`, committed to a row. */
+  function recordBandSample(
+    recorder: ReturnType<typeof createDebugSessionRecorder>,
+    index: number,
+    y: number,
+    state: PointerState['trackingState'] = 'tracked',
+  ): void {
+    const nowMs = index * 16;
+    recorder.noteGameplay({
+      nowMs,
+      pointer: pointer({
+        position: { x: 0.5, y },
+        trackingState: state,
+        sourceTimestampMs: nowMs,
+        processedTimestampMs: nowMs,
+      }),
+      activeFruitCount: 0,
+      inputMode: 'camera',
+    });
+    recorder.noteRenderMs(1);
+  }
+
+  /** One recorded frame with no pointer at all, so no row has a position. */
+  function recordMissingPointerSample(
+    recorder: ReturnType<typeof createDebugSessionRecorder>,
+    index: number,
+  ): void {
+    recorder.noteGameplay({
+      nowMs: index * 16,
+      pointer: null,
+      activeFruitCount: 0,
+      inputMode: 'camera',
+    });
+    recorder.noteRenderMs(1);
+  }
+
+  /** Sum of every band's sample count: the number of samples that had a band. */
+  function totalCounted(bands: readonly DebugLossBandAggregate[]): number {
+    return bands.reduce((sum, band) => sum + band.sampleCount, 0);
+  }
+
+  /**
+   * One band by index, asserting it exists. `noUncheckedIndexedAccess` makes a
+   * bare index an `| undefined`, and an optional chain would let a missing band
+   * read as a passing expectation.
+   */
+  function bandAt(bands: readonly DebugLossBandAggregate[], index: number): DebugLossBandAggregate {
+    expect(bands).toHaveLength(debugLossBands.length);
+    const band = bands[index];
+    expect(band ?? 'missing').not.toBe('missing');
+    if (!band) {
+      throw new Error(`Expected band ${index}.`);
+    }
+    return band;
+  }
+
+  it('lands a sample at every band edge in exactly one band, highest band wins', () => {
+    // Shared edges: 0.25, 0.50, 0.75 and 0.95 belong to the higher band, and
+    // 1.00 is closed so the bottom edge of the play area counts. 0.00 is closed
+    // at the top. Pinned here because the other convention would shift every
+    // borderline row between two bands without changing any total.
+    const edges = [0.0, 0.25, 0.5, 0.75, 0.95, 1.0];
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+    edges.forEach((y, index) => recordBandSample(recorder, index, y));
+
+    const bands = builtReport(recorder, 200).lossByBand;
+    expect(bands.map((band) => band.sampleCount)).toEqual([1, 1, 1, 1, 2]);
+
+    // Bands never double-count: every edge row is in exactly one band, so the
+    // per-band totals sum to the number of samples pushed and not more.
+    expect(totalCounted(bands)).toBe(edges.length);
+  });
+
+  it('counts a pointer at exactly y = 1.0 in the last band', () => {
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+    recordBandSample(recorder, 0, 1.0);
+
+    const bands = builtReport(recorder, 50).lossByBand;
+    expect(bandAt(bands, 4)).toMatchObject({ sampleCount: 1, untrackedCount: 0 });
+    expect(bands.slice(0, 4).some((band) => band.sampleCount > 0)).toBe(false);
+  });
+
+  it('counts untracked samples in their band and leaves tracked ones at zero', () => {
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+    recordBandSample(recorder, 0, 0.625, 'lost');
+    recordBandSample(recorder, 1, 0.625, 'tracked');
+    recordBandSample(recorder, 2, 0.625, 'temporarily-lost');
+    recordBandSample(recorder, 3, 0.625, 'lost');
+
+    const bands = builtReport(recorder, 100).lossByBand;
+    expect(bandAt(bands, 2)).toMatchObject({
+      sampleCount: 4,
+      untrackedCount: 3,
+      untrackedRatio: 0.75,
+    });
+    // A band's untracked count of 0 is a real zero, unlike a missing band.
+    expect(bandAt(bands, 0).untrackedCount).toBe(0);
+  });
+
+  it('reports a null untracked ratio for an empty band rather than a zero', () => {
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+    recordBandSample(recorder, 0, 0.1);
+
+    const bands = builtReport(recorder, 50).lossByBand;
+    expect(bandAt(bands, 4).sampleCount).toBe(0);
+    expect(bandAt(bands, 4).untrackedCount).toBe(0);
+    // A missing measurement is null. A zero here would read as "no loss in this
+    // band", which is a claim about a band nobody pointed at.
+    expect(bandAt(bands, 4).untrackedRatio).toBeNull();
+  });
+
+  it('excludes a sample with no finite pointerY from every band and counts it separately', () => {
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+    recordBandSample(recorder, 0, 0.1);
+    // Absent pointer: no row has a position at all.
+    recordMissingPointerSample(recorder, 1);
+    // Non-finite position: the row exists and reports `lost`, but the coordinate
+    // cannot be bucketed.
+    recorder.noteGameplay({
+      nowMs: 32,
+      pointer: pointer({
+        position: { x: Number.NaN, y: Number.NaN },
+        trackingState: 'lost',
+        sourceTimestampMs: 32,
+        processedTimestampMs: 32,
+      }),
+      activeFruitCount: 0,
+      inputMode: 'camera',
+    });
+    recorder.noteRenderMs(1);
+    recorder.noteGameplay({
+      nowMs: 48,
+      pointer: pointer({
+        position: { x: 0.5, y: Number.POSITIVE_INFINITY },
+        sourceTimestampMs: 48,
+        processedTimestampMs: 48,
+      }),
+      activeFruitCount: 0,
+      inputMode: 'camera',
+    });
+    recorder.noteRenderMs(1);
+
+    const report = builtReport(recorder, 100);
+    expect(report.samplesWithoutPosition).toBe(3);
+    // Only the one real position reached a band. Folding the other three in
+    // would make a round with three unusable rows look like a clean round.
+    expect(bandAt(report.lossByBand, 0).sampleCount).toBe(1);
+    expect(totalCounted(report.lossByBand)).toBe(1);
+  });
+
+  it('aggregates every sample the ring buffer dropped, not only the retained suffix', () => {
+    // The case that motivated the field: a 106-second round wraps a 3000-row
+    // timeline and keeps only the suffix, so per-band loss read from the rows is
+    // a windowed figure. The aggregate must cover all of them.
+    const capacity = 8;
+    const pushed = 40;
+    const perBand = pushed / bandMidpoints.length;
+    const recorder = createDebugSessionRecorder({ timelineCapacity: capacity });
+    recorder.begin(0, 0);
+    for (let index = 0; index < pushed; index += 1) {
+      const state = index % 2 === 0 ? 'tracked' : 'lost';
+      const y = bandMidpoints[index % bandMidpoints.length];
+      recordBandSample(recorder, index, y ?? 0.5, state);
+    }
+
+    const report = builtReport(recorder, 1000);
+    // The timeline really did wrap, so the rows and the aggregate disagree.
+    expect(report.timelineSamplesDropped).toBeGreaterThan(0);
+    expect(report.timeline).toHaveLength(capacity);
+    expect(report.timeline.length).toBeLessThan(pushed);
+
+    expect(totalCounted(report.lossByBand)).toBe(pushed);
+    expect(bandAt(report.lossByBand, 2).sampleCount).toBe(perBand);
+    expect(bandAt(report.lossByBand, 2).untrackedCount).toBe(perBand / 2);
+  });
+
+  it('says in the legend that the aggregate is whole-round and the timeline is a suffix', () => {
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+
+    const legend = builtReport(recorder, 50).legend.lossByBand;
+    // Without this sentence a reader compares a whole-round aggregate against a
+    // windowed figure from the timeline and calls the difference a degradation.
+    expect(legend).toContain('whole round');
+    expect(legend).toContain('suffix');
+    expect(legend).toContain('samplesWithoutPosition');
+  });
+
+  it('resets the aggregate so a second round does not inherit the first', () => {
+    const recorder = createDebugSessionRecorder();
+    recorder.begin(0, 0);
+    recordBandSample(recorder, 0, 0.625, 'lost');
+    expect(bandAt(builtReport(recorder, 50).lossByBand, 2).untrackedCount).toBe(1);
+
+    recorder.begin(50, 0);
+    const second = builtReport(recorder, 100);
+    expect(bandAt(second.lossByBand, 2)).toMatchObject({ sampleCount: 0, untrackedCount: 0 });
+    expect(bandAt(second.lossByBand, 2).untrackedRatio).toBeNull();
+    expect(second.samplesWithoutPosition).toBe(0);
+  });
+
+  it('uses the band edges the analysis document uses', () => {
+    expect(debugLossBands).toEqual([
+      { top: 0.0, bottom: 0.25 },
+      { top: 0.25, bottom: 0.5 },
+      { top: 0.5, bottom: 0.75 },
+      { top: 0.75, bottom: 0.95 },
+      { top: 0.95, bottom: 1.0 },
+    ]);
+  });
+});
 
 describe('debug client environment', () => {
   it('reads browser, version, and OS from the user agent', () => {
