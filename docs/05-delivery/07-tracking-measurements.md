@@ -376,6 +376,12 @@ not a gameplay regression.
 
 ### Tracking got worse in this round, and the cause is not the overlay
 
+> **Correction below.** The per-band figures in this table come from the timeline
+> rows, and the timeline is a ring buffer that retained only the last ~50s of a
+> 106.6s round. Read the whole-round figures and the measurement-artifact
+> correction in the next section before comparing these numbers to earlier
+> rounds.
+
 | Metric | Previous round | This round |
 |---|---:|---:|
 | Transitions per second | 0.96 | 1.82 |
@@ -410,6 +416,67 @@ the same round, so the overlay cannot be cleared or blamed from this data alone.
 What can be said is that frame time, inference time, vision rate, and miss rate
 are all unchanged, so the overlay is not consuming the budget that tracking
 depends on. A shorter round with the wireframe on would separate the two.
+
+## Correction: the "tracking got worse" reading was partly a measurement artifact
+
+The first reading of this capture reported climbing loss through the round
+(9.1% → 16.0% → 24.1% → 69.4%) and called it a time-dependent degradation. That
+conclusion was drawn from the timeline rows, and the timeline is a bounded ring
+buffer:
+
+```text
+timelineCapacity       : 3000
+timelineSamplesDropped : 3388
+rows retained          : tMs 59,777 to 109,802  (the last ~50s of a 106.6s round)
+```
+
+So the timeline holds roughly the **last 47% of the round**. The "climbing loss"
+was the end of the session, and it was being compared against whole-round
+averages from shorter sessions that had no drops at all. That comparison was not
+valid, and the per-band loss figures in the table above are windowed, not
+whole-round.
+
+**The whole-round figures, which come from the state machine rather than the
+ring buffer, are comparable and are genuinely worse:** untracked share 18.2%
+against 7.6%, transitions 1.82/s against 0.96/s. So something real did happen
+in this session, and the wireframe is not cleared by this correction.
+
+What the correction does change is the *shape* of the story. There is no
+evidence of degradation accumulating over the round; there is a session with more
+untracked time overall, and its worst 50 seconds happened to be the part the
+recorder kept.
+
+### What the retained window does and does not show
+
+- Loss over the retained window is 21.4%, against 18.2% whole-round. The window
+  is slightly worse than the round, so the tail is genuinely the harder part of
+  this session.
+- The pointer was mid-play-area in the worst window (`y` p50 0.59), so the
+  bottom band is not the whole story.
+- Only 11.8% of rows were in an edge zone, so habitual edge-hugging does not
+  explain it either.
+- 303 `lost` rows span tMs 64,632 to 109,802 — that is most of the retained
+  window, not one contiguous dropout.
+- Inference p95 was 43.9 ms and `maxInFlightFrames` 1, so this is not a
+  performance or backpressure effect.
+
+### A measurement gap this exposed
+
+Per-band loss cannot be computed for a whole round once the ring buffer wraps.
+The recorder already reports `timelineSamplesDropped`, but nothing in the schema
+says the timeline is a *suffix* rather than the round. Any future analysis that
+reads per-band numbers from this file has to check that field first.
+
+Two ways to close it, both cheap:
+
+1. Raise `timelineCapacity` so a 60-second round fits. It is already 3000 rows
+   and this was a 106-second round, so this only defers the problem.
+2. Aggregate per-band loss in the recorder itself, over every sample, exactly as
+   `trackingTimeMs` already aggregates the state machine's own view. That is the
+   durable fix: the aggregate is not bounded by the timeline ring.
+
+Option 2 is the one to take. It is the same reason `trackingTimeMs` and the
+duration summaries are trustworthy and the per-band rows are not.
 
 ## Slash speed distribution, second capture
 
