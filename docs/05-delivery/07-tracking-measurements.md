@@ -460,23 +460,37 @@ recorder kept.
 - Inference p95 was 43.9 ms and `maxInFlightFrames` 1, so this is not a
   performance or backpressure effect.
 
-### A measurement gap this exposed
+### The measurement gap, and its fix
 
 Per-band loss cannot be computed for a whole round once the ring buffer wraps.
 The recorder already reports `timelineSamplesDropped`, but nothing in the schema
-says the timeline is a *suffix* rather than the round. Any future analysis that
+said the timeline is a *suffix* rather than the round. Any future analysis that
 reads per-band numbers from this file has to check that field first.
 
-Two ways to close it, both cheap:
+**Fixed.** The report now carries `lossByBand`, a whole-round aggregate of
+tracking loss per vertical band, plus `samplesWithoutPosition` for the rows that
+had no finite `pointerY` and were excluded from every band. It is aggregated in
+`noteGameplay`, where every sample passes, not in `build`, where only retained
+rows exist. The `legend` states that the aggregate is whole-round and that the
+timeline is a suffix when samples were dropped.
 
-1. Raise `timelineCapacity` so a 60-second round fits. It is already 3000 rows
-   and this was a 106-second round, so this only defers the problem.
-2. Aggregate per-band loss in the recorder itself, over every sample, exactly as
-   `trackingTimeMs` already aggregates the state machine's own view. That is the
-   durable fix: the aggregate is not bounded by the timeline ring.
+Two cautions for anyone reading a capture:
 
-Option 2 is the one to take. It is the same reason `trackingTimeMs` and the
-duration summaries are trustworthy and the per-band rows are not.
+- **The per-band tables earlier in this document are windowed**, computed from
+  timeline rows, and must not be retro-fitted with the new counters. The 0.26
+  and 0.22 tables above are all suffix figures.
+- `samplesWithoutPosition` must be read alongside any per-band table. A reader
+  who does not know what fraction of samples were excluded would read a clean
+  aggregate as a clean round.
+
+The aggregate counts `searching`, `temporarily-lost`, and `lost` together as
+untracked, matching how `trackingTimeMs` is split today. It cannot separate a
+brief dropout from a hard loss.
+
+The whole field rests on one test: `aggregates every sample the ring buffer
+dropped, not only the retained suffix`. Moving the aggregation into `build`
+makes that test fail and leaves every other test in the suite passing, so it is
+worth treating as load-bearing rather than incidental.
 
 ## Slash speed distribution, second capture
 
