@@ -5,11 +5,8 @@ import {
   activeRangeRect,
   deadBandTop,
   invertActiveRange,
-  markOnVisibleCrop,
-  pinMarkToVisibleCrop,
   previewAnnotationModel,
   previewAnnotationText,
-  visibleFrameRect,
 } from './preview-annotation';
 import type { PointerState } from '@camera-slice/contracts';
 
@@ -397,136 +394,10 @@ describe('preview annotation model', () => {
   });
 });
 
-describe('visible frame rect', () => {
-  it('maps the whole frame when the box aspect matches the source aspect', () => {
-    const visible = visibleFrameRect(1280, 720, 320, 180);
-    expect(visible).not.toBeNull();
-    expect(visible!.left).toBeCloseTo(0, 10);
-    expect(visible!.top).toBeCloseTo(0, 10);
-    expect(visible!.right).toBeCloseTo(1, 10);
-    expect(visible!.bottom).toBeCloseTo(1, 10);
-    expect(visible!.cropped).toBe(false);
-  });
-
-  it('crops the sides for a 16:9 source in a 4:3 box, which is the shipped preview', () => {
-    // The debug preview is 160x120 and the capture is 1280x720, so `cover`
-    // crops the left and right of the frame. The visible band is
-    // 0.125-0.875: a mark drawn at canvas x 0 would otherwise be placed on a
-    // frame region the tester cannot even see.
-    const visible = visibleFrameRect(1280, 720, 160, 120);
-    expect(visible!.cropped).toBe(true);
-    expect(visible!.top).toBeCloseTo(0, 10);
-    expect(visible!.bottom).toBeCloseTo(1, 10);
-    expect(visible!.left).toBeCloseTo(0.125, 10);
-    expect(visible!.right).toBeCloseTo(0.875, 10);
-  });
-
-  it('crops top and bottom for a narrow source in a wide box', () => {
-    // 720x1280 is 0.5625 aspect in a 320x180 box (1.778). `cover` scales the
-    // source to the box width, so the overflow is vertical: visible fraction
-    // 0.5625/1.778 = 0.3164, inset evenly.
-    const visible = visibleFrameRect(720, 1280, 320, 180);
-    expect(visible!.cropped).toBe(true);
-    expect(visible!.left).toBeCloseTo(0, 10);
-    expect(visible!.right).toBeCloseTo(1, 10);
-    expect(visible!.top).toBeCloseTo(0.341796875, 8);
-    expect(visible!.bottom).toBeCloseTo(0.658203125, 8);
-  });
-
-  it('crops top and bottom for a source narrower than the box', () => {
-    // 1000x2000 is 0.5 aspect in a 300x180 box (1.667): visible 0.5/1.667 =
-    // 0.3, inset 0.35 on each side of the vertical axis.
-    const visible = visibleFrameRect(1000, 2000, 300, 180);
-    expect(visible!.cropped).toBe(true);
-    expect(visible!.left).toBeCloseTo(0, 10);
-    expect(visible!.right).toBeCloseTo(1, 10);
-    expect(visible!.top).toBeCloseTo(0.35, 10);
-    expect(visible!.bottom).toBeCloseTo(0.65, 10);
-  });
-
-  it('crops top and bottom for a portrait source in a square box', () => {
-    const visible = visibleFrameRect(1000, 2000, 300, 300);
-    expect(visible!.left).toBeCloseTo(0, 10);
-    expect(visible!.right).toBeCloseTo(1, 10);
-    expect(visible!.top).toBeCloseTo(0.25, 10);
-    expect(visible!.bottom).toBeCloseTo(0.75, 10);
-  });
-
-  it('returns null for a degenerate size rather than a nonsense mapping', () => {
-    expect(visibleFrameRect(0, 720, 160, 120)).toBeNull();
-    expect(visibleFrameRect(1280, 0, 160, 120)).toBeNull();
-    expect(visibleFrameRect(1280, 720, 0, 120)).toBeNull();
-    expect(visibleFrameRect(1280, 720, 160, 0)).toBeNull();
-    expect(visibleFrameRect(Number.NaN, 720, 160, 120)).toBeNull();
-  });
-});
-
-describe('mark visibility under the preview crop', () => {
-  // The shipped preview is a 4:3 box holding a 16:9 capture, so `cover` hides
-  // frame x 0-0.125 and 0.875-1. The active range's lateral edges sit at 0.08
-  // and 0.92, which means BOTH clamped edges fall in the hidden band. A mark
-  // drawn only at its true position would be invisible exactly when the clamp
-  // is active, which is the state the tester most needs to see.
-  const visible = visibleFrameRect(1280, 720, 160, 120)!;
-
-  it('reports that the shipped clamped edges are off the visible crop', () => {
-    const leftEdge = invertActiveRange({ x: 0, y: 0.5 }, shippedRange, false)!;
-    const rightEdge = invertActiveRange({ x: 0, y: 0.5 }, shippedRange, true)!;
-    expect(markOnVisibleCrop(leftEdge, visible)).toBe('off-crop-left');
-    expect(markOnVisibleCrop(rightEdge, visible)).toBe('off-crop-right');
-  });
-
-  it('reports an in-band mark as visible', () => {
-    const centre = invertActiveRange({ x: 0.5, y: 0.5 }, shippedRange, false)!;
-    expect(centre.clamped).toBe(false);
-    expect(markOnVisibleCrop(centre, visible)).toBe('visible');
-  });
-
-  it('pins an off-crop mark to the visible edge it lies beyond, never off the canvas', () => {
-    const pinned = pinMarkToVisibleCrop(
-      invertActiveRange({ x: 0, y: 0.5 }, shippedRange, false)!,
-      visible,
-    );
-    expect(pinned).not.toBeNull();
-    expect(pinned!.placement).toBe('off-crop-left');
-    // Pinned to the left edge of the visible band, not to canvas x 0 and not
-    // off-screen: the tester can see where the hand went.
-    expect(pinned!.x).toBeCloseTo(visible.left, 10);
-    expect(pinned!.y).toBeGreaterThanOrEqual(0);
-    expect(pinned!.y).toBeLessThanOrEqual(1);
-  });
-
-  it('keeps the clamp state on a pinned mark rather than dropping it', () => {
-    const pinned = pinMarkToVisibleCrop(
-      invertActiveRange({ x: -9, y: 0.5 }, shippedRange, false)!,
-      visible,
-    );
-    expect(pinned!.clamped).toBe(true);
-    expect(pinned!.placement).toBe('off-crop-left');
-  });
-
-  it('still reports a distance nowhere in the pinned result', () => {
-    // Two positions that clamp to the same edge stay indistinguishable. The
-    // crop placement is a property of the preview, not a measurement of how
-    // far out the hand is, so it must not become a proxy for one.
-    const justPast = pinMarkToVisibleCrop(
-      invertActiveRange({ x: -0.01, y: 0.5 }, shippedRange, false)!,
-      visible,
-    )!;
-    const farPast = pinMarkToVisibleCrop(
-      invertActiveRange({ x: -30, y: 0.5 }, shippedRange, false)!,
-      visible,
-    )!;
-    expect(farPast.x).toBe(justPast.x);
-    expect(farPast.y).toBe(justPast.y);
-  });
-
-  it('returns null for a non-finite mark rather than pinning NaN', () => {
-    expect(pinMarkToVisibleCrop({ x: Number.NaN, y: 0.5, clamped: true }, visible)).toBeNull();
-    expect(markOnVisibleCrop({ x: Number.NaN, y: 0.5, clamped: true }, visible)).toBe('hidden');
-  });
-});
-
+/**
+ * A tracked pointer. The two diagnostics default to `null`, which means
+ * unmeasured, so a test that wants a value must set it explicitly.
+ */
 function pointer(overrides: Partial<PointerState> = {}): PointerState {
   return {
     sourceTimestampMs: 0,

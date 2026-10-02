@@ -1,20 +1,31 @@
 /**
- * The annotation canvas that sits over the debug camera preview.
+ * The debug preview panel.
  *
  * Presentation only. It draws a geometry model produced by
- * `preview-annotation.ts` and holds nothing else: a canvas, its context, and
+ * `preview-annotation.ts` and a hand wireframe produced by
+ * `preview-wireframe.ts`, and holds nothing else: a canvas, its context, and
  * the two booleans that decide whether anything is drawn. No game state, no
  * event emission, no call into the game loop.
+ *
+ * No camera imagery is drawn. ADR-018 removed the live feed from the
+ * development path, so the panel is opaque and shows the hand as a wireframe
+ * instead.
  *
  * The canvas is hidden and nothing is drawn whenever the debug control is off
  * or the camera preview is off. Turning either off also clears the pixels, so a
  * later re-show cannot reveal a stale frame.
  */
 
-import type { PointerState } from '@camera-slice/contracts';
+import type { NormalizedImageVec2, PointerState } from '@camera-slice/contracts';
 import type { ActiveRange } from '@camera-slice/input-core';
-import { pinMarkToVisibleCrop, previewAnnotationModel, visibleFrameRect } from './preview-annotation';
+import { previewAnnotationModel } from './preview-annotation';
 import type { FrameRect } from './preview-annotation';
+import {
+  HAND_EDGES,
+  INDEX_CHAIN_EDGES,
+  handWireframe,
+  wireframeToPixels,
+} from './preview-wireframe';
 
 export interface PreviewAnnotationCanvas {
   /** Turn the debug control on or off. Off hides the canvas and clears it. */
@@ -31,11 +42,14 @@ export interface PreviewAnnotationOptions {
   /** Injected so tests do not depend on a real device pixel ratio. */
   pixelRatio?: () => number;
   /**
-   * Capture size in pixels, for the `object-fit: cover` crop. The overlay
-   * cannot place a frame coordinate without it, because the preview box is
-   * 4:3 and the capture is usually not.
+   * The hand's landmarks in normalized image coordinates, or null.
+   *
+   * Debug only, per ADR-018. These are already mirrored by the camera and are
+   * NOT subject to the active-range inset, so the wireframe does not move when
+   * `activeRange` or `mirrorX` changes. A null means unmeasured and draws no
+   * hand at all.
    */
-  captureSize?: () => { width: number | null; height: number | null } | null;
+  landmarks?: () => readonly NormalizedImageVec2[] | null | undefined;
   activeRange: ActiveRange;
   mirrorX: boolean;
 }
@@ -79,6 +93,20 @@ const CLAMP_RING_RADIUS_PX = 11;
 
 /** Line width for the range rectangle, in CSS pixels. */
 const RANGE_LINE_WIDTH_PX = 2;
+
+/**
+ * Hand wireframe colours and sizes.
+ *
+ * The hand is a debug diagram, not artwork: the index chain is brighter
+ * because it is the chain the gameplay pointer derives from, and the rest is
+ * deliberately dim so it does not compete with the active range.
+ */
+const HAND_EDGE_STROKE = 'rgba(150, 220, 190, 0.55)';
+const HAND_EDGE_WIDTH_PX = 1;
+const INDEX_CHAIN_STROKE = 'rgba(255, 226, 120, 0.98)';
+const INDEX_CHAIN_WIDTH_PX = 2;
+const LANDMARK_DOT_FILL = 'rgba(200, 240, 220, 0.8)';
+const LANDMARK_DOT_RADIUS_PX = 2;
 
 /** Font for the on-canvas text block. Sized for the 384x216 preview. */
 const TEXT_FONT_PX = 11;
@@ -160,28 +188,25 @@ export function mountPreviewAnnotation(options: PreviewAnnotationOptions): Previ
    * the frame the `cover` crop hides. A frame coordinate outside the visible
    * band has no honest position on screen, so it is not drawn.
    */
+  /**
+   * Frame coordinates to panel pixels.
+   *
+   * The panel shows the whole frame, so this is a straight 1:1 scale with a
+   * guard. A point outside the frame is not drawn rather than clamped: a
+   * coordinate past the edge means the geometry disagreed with the frame, and
+   * drawing it at the edge would hide that.
+   */
   function project(
     frame: { x: number; y: number },
     size: { width: number; height: number },
-    visible: FrameRect & { cropped: boolean } | null,
   ): { x: number; y: number } | null {
-    if (!visible) {
+    if (!Number.isFinite(frame.x) || !Number.isFinite(frame.y)) {
       return null;
     }
-    const spanX = visible.right - visible.left;
-    const spanY = visible.bottom - visible.top;
-    if (!(spanX > 0) || !(spanY > 0)) {
+    if (frame.x < 0 || frame.x > 1 || frame.y < 0 || frame.y > 1) {
       return null;
     }
-    const u = (frame.x - visible.left) / spanX;
-    const v = (frame.y - visible.top) / spanY;
-    if (!Number.isFinite(u) || !Number.isFinite(v)) {
-      return null;
-    }
-    if (u < 0 || u > 1 || v < 0 || v > 1) {
-      return null;
-    }
-    return { x: u * size.width, y: v * size.height };
+    return { x: frame.x * size.width, y: frame.y * size.height };
   }
 
   function strokeRect(rect: FrameRect, size: { width: number; height: number }): void {
@@ -226,24 +251,22 @@ export function mountPreviewAnnotation(options: PreviewAnnotationOptions): Previ
   function drawMark(
     mark: { x: number; y: number; clamped: boolean },
     size: { width: number; height: number },
-    visible: FrameRect & { cropped: boolean } | null,
   ): void {
-    // Pin an off-crop mark to the visible edge rather than dropping it: both of
-    // the shipped active range's lateral edges sit outside the 4:3 crop, so
-    // the clamped case would otherwise be the one case never drawn.
-    const placed = visible ? pinMarkToVisibleCrop(mark, visible) : null;
-    if (!placed || !context) {
+    // The panel is no longer a differently-shaped window onto a video, so the
+    // whole frame is visible by construction and there is nothing to crop or
+    // pin. The mark sits at its true frame position.
+    if (!context) {
       return;
     }
-    const point = project(placed, size, visible);
+    const point = project(mark, size);
     if (!point) {
       return;
     }
     context.beginPath();
     context.arc(point.x, point.y, MARK_RADIUS_PX, 0, Math.PI * 2);
-    context.strokeStyle = placed.clamped ? CLAMPED_STROKE : MARK_STROKE;
+    context.strokeStyle = mark.clamped ? CLAMPED_STROKE : MARK_STROKE;
     context.stroke();
-    if (!placed.clamped) {
+    if (!mark.clamped) {
       return;
     }
     // A ring for the clamped state. This is a state marker, deliberately not
@@ -253,8 +276,68 @@ export function mountPreviewAnnotation(options: PreviewAnnotationOptions): Previ
     context.arc(point.x, point.y, CLAMP_RING_RADIUS_PX, 0, Math.PI * 2);
     context.strokeStyle = CLAMPED_STROKE;
     context.stroke();
-    const label = placed.placement === 'visible' ? 'clamped' : 'clamped (off preview crop)';
-    text(label, point.x + CLAMP_RING_RADIUS_PX + 1, point.y - 1);
+    text('clamped', point.x + CLAMP_RING_RADIUS_PX + 1, point.y - 1);
+  }
+
+  /**
+   * The hand, drawn from its landmarks.
+   *
+   * This is a debug display of the model's own geometry, not a picture of the
+   * player. ADR-018 removes the camera feed from the development path, and this
+   * replaces it: a wireframe shows pose and occlusion, which a video could not,
+   * without putting imagery of the developer or their surroundings into a
+   * screenshot.
+   */
+  function drawWireframe(size: { width: number; height: number }): void {
+    if (!context) {
+      return;
+    }
+    const hand = handWireframe(options.landmarks?.() ?? null);
+    if (!hand || hand.status !== 'drawn') {
+      // Absent landmarks mean no hand is drawn. Never a partial or
+      // interpolated one: that would be a pose the system does not have.
+      text('hand: unmeasured', TEXT_PADDING_PX, size.height - TEXT_PADDING_PX);
+      return;
+    }
+    const pixels = wireframeToPixels(hand, size);
+    if (!pixels) {
+      text('hand: unmeasured', TEXT_PADDING_PX, size.height - TEXT_PADDING_PX);
+      return;
+    }
+    context.strokeStyle = HAND_EDGE_STROKE;
+    context.lineWidth = HAND_EDGE_WIDTH_PX;
+    for (const [from, to] of HAND_EDGES) {
+      const a = pixels.points[from];
+      const b = pixels.points[to];
+      if (!a || !b) {
+        continue;
+      }
+      context.beginPath();
+      context.moveTo(a.x, a.y);
+      context.lineTo(b.x, b.y);
+      context.stroke();
+    }
+    // The index chain is drawn last and brighter: it is the chain the gameplay
+    // pointer is derived from, so it is the part worth finding at a glance.
+    context.strokeStyle = INDEX_CHAIN_STROKE;
+    context.lineWidth = INDEX_CHAIN_WIDTH_PX;
+    for (const [from, to] of INDEX_CHAIN_EDGES) {
+      const a = pixels.points[from];
+      const b = pixels.points[to];
+      if (!a || !b) {
+        continue;
+      }
+      context.beginPath();
+      context.moveTo(a.x, a.y);
+      context.lineTo(b.x, b.y);
+      context.stroke();
+    }
+    context.fillStyle = LANDMARK_DOT_FILL;
+    for (const point of pixels.points) {
+      context.beginPath();
+      context.arc(point.x, point.y, LANDMARK_DOT_RADIUS_PX, 0, Math.PI * 2);
+      context.fill();
+    }
   }
 
   return {
@@ -282,14 +365,8 @@ export function mountPreviewAnnotation(options: PreviewAnnotationOptions): Previ
       if (!size) {
         return;
       }
-      const capture = options.captureSize?.() ?? null;
-      const visible = visibleFrameRect(
-        capture?.width ?? 16,
-        capture?.height ?? 9,
-        size.width,
-        size.height,
-      );
 
+      drawWireframe(size);
       if (model.deadBand) {
         context.fillStyle = DEAD_BAND_FILL;
         fillRect(model.deadBand, size);
@@ -307,7 +384,7 @@ export function mountPreviewAnnotation(options: PreviewAnnotationOptions): Previ
         );
       }
       if (model.mark) {
-        drawMark(model.mark, size, visible);
+        drawMark(model.mark, size);
       }
       font = `${TEXT_FONT_PX}px monospace`;
       context.font = font;

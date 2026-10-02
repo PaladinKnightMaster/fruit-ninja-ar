@@ -185,10 +185,10 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         createCanvas: () => created.canvas,
         activeRange: defaultGameConfig.tracking.activeRange,
         mirrorX: defaultGameConfig.tracking.mirrorX,
-        // The `object-fit: cover` crop depends on the granted capture size,
-        // which the browser decides. Without it the overlay cannot know which
-        // part of the frame the small preview actually shows.
-        captureSize: () => readCaptureSize(),
+        // The hand's landmarks, for the wireframe. Debug only, per ADR-018:
+        // these are never read by the pointer, collision, or confidence, and
+        // they are not recorded in the session.
+        landmarks: () => camera?.latestLandmarks() ?? null,
       });
       document.body.append(previewWrapper);
     }

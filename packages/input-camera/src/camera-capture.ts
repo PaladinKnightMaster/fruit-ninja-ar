@@ -29,20 +29,15 @@ export function captureVideoConstraints(): MediaTrackConstraints {
 }
 
 /**
- * Corner preview. It is not the game background.
+ * The camera element is never displayed.
  *
- * The aspect matches the 1280x720 capture on purpose. A 4:3 box with
- * `object-fit: cover` crops the sides of a 16:9 frame, which hid both lateral
- * active-range edges (frame x 0.08 and 0.92) exactly when the pointer was
- * clamped there. Matching the source aspect means the whole frame is visible,
- * so a mark at its true position is where the hand actually is.
- *
- * `width`/`height` are 100% so the video fills whatever parent it is attached
- * to. The dev shell wraps it in a box sized to match, and absolute percentages
- * are correct whether that parent is that box or the document body.
+ * ADR-018 removes the live feed from the development path: debug output gets
+ * pasted into issues and screen recordings, and a preview showing a live feed
+ * captures whatever was behind the developer. The element still streams,
+ * because `detectForVideo` needs frames; it is simply never shown. The debug
+ * panel draws a landmark wireframe instead.
  */
-const DEBUG_PREVIEW_STYLE =
-  'position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;z-index:3;';
+const DEBUG_HIDDEN_STYLE = 'display:none;';
 
 export interface CameraFrame {
   video: HTMLVideoElement;
@@ -68,7 +63,11 @@ export interface CameraCapture {
   /** Start `requestVideoFrameCallback` after `open`. Does not open the camera. */
   watch(): void;
   stop(): Promise<void>;
-  setDebugPreview(enabled: boolean): void;
+  /**
+   * Deprecated and inert since ADR-018: the camera element is never shown.
+   * The argument is accepted and ignored so existing callers keep working.
+   */
+  setDebugPreview(enabled?: boolean): void;
   frameCounts(): CameraFrameCounts;
   readonly video: HTMLVideoElement | null;
 }
@@ -87,6 +86,10 @@ export interface CameraCaptureOptions {
    * Absent on the game-shell path, which does not read the clock here.
    */
   recordFrame?: (timing: CameraFramePathTiming) => void;
+  /**
+   * Deprecated and inert since ADR-018. The camera element is never displayed,
+   * so this controls nothing. It is retained so existing callers keep working.
+   */
   debugPreview?: boolean;
   mediaDevices?: Pick<MediaDevices, 'getUserMedia'>;
   document?: Document;
@@ -111,7 +114,6 @@ export function createCameraCapture(options: CameraCaptureOptions): CameraCaptur
   let watching = false;
   let stopped = false;
   let acceptEnded = false;
-  let debugPreview = options.debugPreview ?? false;
   let inflight = false;
   let submitted = 0;
   let skipped = 0;
@@ -127,9 +129,13 @@ export function createCameraCapture(options: CameraCaptureOptions): CameraCaptur
   }
 
   function applyPreview(element: HTMLVideoElement): void {
-    element.hidden = !debugPreview;
-    element.setAttribute('aria-hidden', debugPreview ? 'false' : 'true');
-    element.style.cssText = debugPreview ? DEBUG_PREVIEW_STYLE : '';
+    // ADR-018: the camera feed is not displayed anywhere in the development
+    // path. The element still exists and still streams, because inference
+    // needs frames; only the display is removed. The debug panel draws a
+    // landmark wireframe instead, which carries no imagery of the player.
+    element.hidden = true;
+    element.setAttribute('aria-hidden', 'true');
+    element.style.cssText = DEBUG_HIDDEN_STYLE;
   }
 
   function mediaDevices(): Pick<MediaDevices, 'getUserMedia'> {
@@ -316,8 +322,13 @@ export function createCameraCapture(options: CameraCaptureOptions): CameraCaptur
     frameCounts(): CameraFrameCounts {
       return { submitted, skipped, maxInFlight, inFlight: inflight };
     },
-    setDebugPreview(enabled: boolean): void {
-      debugPreview = enabled;
+    setDebugPreview(enabled?: boolean): void {
+      // Deprecated and inert. ADR-018 removed the camera display entirely, so
+      // there is nothing left for this to show or hide. The argument is
+      // accepted and ignored so existing callers keep working, and this
+      // deliberately does NOT control anything. The debug panel has its own
+      // separate control.
+      void enabled;
       if (video) {
         applyPreview(video);
       }

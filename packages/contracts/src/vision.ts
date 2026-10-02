@@ -27,4 +27,18 @@ export interface VisionObservation {
    * Absent when world landmarks are missing or the span is not finite.
    */
   handScaleM?: number;
+  /**
+   * The hand's landmarks in normalized IMAGE coordinates: already mirrored by
+   * the camera, and NOT subject to the active-range inset. Applying either
+   * would misplace every landmark.
+   *
+   * Authorised by ADR-018 for the debug preview wireframe and nothing else.
+   * This is not part of the pointer contract, `input-core` must not read it,
+   * and it must never reach game-core or the renderer.
+   *
+   * Absent means not measured. A caller must draw nothing rather than
+   * interpolate, pad, or draw a partial hand: a fabricated pose is a
+   * measurement the system does not have.
+   */
+  landmarks?: readonly NormalizedImageVec2[];
 }

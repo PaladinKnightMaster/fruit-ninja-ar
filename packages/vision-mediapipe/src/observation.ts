@@ -13,8 +13,14 @@ const WRIST_LANDMARK = 0;
 /** MediaPipe hand landmark 9, the middle finger MCP joint. */
 const MIDDLE_FINGER_MCP_LANDMARK = 9;
 
-/** A full MediaPipe hand result carries 21 landmarks. */
-const HAND_LANDMARK_COUNT = 21;
+/**
+ * A full MediaPipe hand result carries 21 landmarks.
+ *
+ * This count and the ordering are a fixed MediaPipe convention, not a choice
+ * this project made. The debug wireframe's topology depends on both, so the
+ * count is pinned by a test rather than trusted.
+ */
+export const HAND_LANDMARK_COUNT = 21;
 
 /**
  * Convert one Hand Landmarker result into a vision observation.
@@ -52,7 +58,37 @@ export function observationFromHandResult(
   if (scale !== undefined) {
     observation.handScaleM = scale;
   }
+  // Debug-only passthrough for the ADR-018 wireframe. Carried in image space,
+  // so nothing here mirrors or insets it. Absent rather than partial, because a
+  // short or non-finite array would draw a pose the tracker never reported.
+  const all = imageLandmarks(hand);
+  if (all) {
+    observation.landmarks = all;
+  }
   return observation;
+}
+
+/**
+ * The hand's full landmark list in image coordinates, or null when it is not
+ * completely measurable.
+ *
+ * All-or-nothing on purpose. A short array or one non-finite coordinate would
+ * otherwise reach the preview as a hand with a hole in it, which is a pose the
+ * model never reported. Absent means the caller draws nothing and says so.
+ */
+function imageLandmarks(hand: unknown[]): NormalizedImageVec2[] | null {
+  if (hand.length < HAND_LANDMARK_COUNT) {
+    return null;
+  }
+  const points: NormalizedImageVec2[] = [];
+  for (const entry of hand.slice(0, HAND_LANDMARK_COUNT)) {
+    const point = finiteTip(entry);
+    if (!point) {
+      return null;
+    }
+    points.push(point);
+  }
+  return points;
 }
 
 function absent(sourceTimestampMs: number): VisionObservation {

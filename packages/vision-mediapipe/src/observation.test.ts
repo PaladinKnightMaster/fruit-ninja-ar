@@ -21,7 +21,18 @@ describe('observationFromHandResult', () => {
       handPresent: true,
       confidence: 0.81,
       indexTip: { x: 0.42, y: 0.73 },
+      // ADR-018: the first hand only. The second hand in this payload is
+      // ignored, exactly as its index tip is, so the wireframe and the pointer
+      // always describe the same hand.
+      landmarks: landmarks.map((point) => ({ x: point.x, y: point.y })),
     });
+  });
+
+  it('omits landmarks when no hand is present', () => {
+    const observation = observationFromHandResult({ landmarks: [] }, 40);
+    // Absent means unmeasured, never an empty array standing in for a missing
+    // hand: the overlay must draw no hand at all rather than an empty one.
+    expect(observation).not.toHaveProperty('landmarks');
   });
 
   it('reports an empty result as no hand at the same timestamp', () => {

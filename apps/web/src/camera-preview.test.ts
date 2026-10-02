@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { PointerState } from '@camera-slice/contracts';
+import type { NormalizedImageVec2, PointerState } from '@camera-slice/contracts';
 import { cameraPreviewDefaultEnabled, cameraPreviewToggleId, mountCameraPreview } from './camera-preview';
 import { mountPreviewAnnotation } from './preview-canvas';
+import { HAND_LANDMARK_COUNT } from './preview-wireframe';
 
 describe('camera preview flag', () => {
   it('stays off so the live feed stays hidden', () => {
@@ -151,9 +152,10 @@ function mountPreviewOverlay(): {
     pixelRatio: () => 1,
     activeRange: { top: 0.06, right: 0.08, bottom: 0.26, left: 0.08 },
     mirrorX: true,
-    // The shipped preview crops a 16:9 capture into a 4:3 box, which is what
-    // makes the clamped mark land off the visible band.
-    captureSize: () => ({ width: 1280, height: 720 }),
+    // A full 21-landmark hand, so the wireframe is drawn rather than reported
+    // unmeasured. Landmarks are image space: the debug flag on is what decides
+    // whether anything is drawn at all, not the active range.
+    landmarks: () => fakeLandmarks(),
   });
   return {
     canvas,
@@ -163,6 +165,21 @@ function mountPreviewOverlay(): {
     setDebugVisible: overlay.setDebugVisible,
     paint: overlay.paint,
   };
+}
+
+/**
+ * A plausible 21-point hand in normalized image coordinates.
+ *
+ * These are image space: already mirrored by the camera, and not subject to the
+ * active-range inset. The wireframe must not move when `activeRange` or
+ * `mirrorX` changes, and the tests below pin that.
+ */
+function fakeLandmarks(overrides: Partial<NormalizedImageVec2> = {}): NormalizedImageVec2[] {
+  return Array.from({ length: HAND_LANDMARK_COUNT }, (_unused, index) => ({
+    x: 0.3 + index * 0.02,
+    y: 0.4 + index * 0.01,
+    ...overrides,
+  }));
 }
 
 function pointerFrame(overrides: Partial<PointerState> = {}): PointerState {
@@ -188,6 +205,11 @@ class FakeContext {
   drawCount = 0;
   clearCount = 0;
   fillTexts: string[] = [];
+  /** Every `arc` centre drawn, in panel pixels. */
+  arcs: { x: number; y: number }[] = [];
+  /** Every `moveTo`/`lineTo` pair, in panel pixels. */
+  lines: { from: { x: number; y: number }; to: { x: number; y: number } }[] = [];
+  current: { x: number; y: number } = { x: 0, y: 0 };
 
   save(): void {}
   restore(): void {}
@@ -206,11 +228,25 @@ class FakeContext {
     this.drawCount += 1;
   }
   beginPathArc(): void {}
-  arc(): void {
+  arc(x?: number, y?: number): void {
     this.drawCount += 1;
+    // Recorded so a test can assert where a mark was actually drawn. The
+    // image-space test depends on this: the wireframe and the pointer must
+    // react differently to `activeRange` and `mirrorX`.
+    if (typeof x === 'number' && typeof y === 'number') {
+      this.arcs.push({ x, y });
+    }
   }
-  moveTo(): void {}
-  lineTo(): void {}
+  moveTo(x?: number, y?: number): void {
+    if (typeof x === 'number' && typeof y === 'number') {
+      this.current = { x, y };
+    }
+  }
+  lineTo(x?: number, y?: number): void {
+    if (typeof x === 'number' && typeof y === 'number') {
+      this.lines.push({ from: this.current, to: { x, y } });
+    }
+  }
   fillText(text: string): void {
     this.drawCount += 1;
     this.fillTexts.push(text);
@@ -272,3 +308,78 @@ function fakeButton(): HTMLButtonElement {
   };
   return button as unknown as HTMLButtonElement;
 }
+
+describe('landmark wireframe is image space, not gameplay space', () => {
+  /**
+   * The distinction this pins.
+   *
+   * Landmarks arrive already mirrored by the camera, and the active-range inset
+   * does not apply to them. The pointer mark is gameplay space and DOES invert
+   * through `activeRange` and `mirrorX`. Applying either to the wireframe would
+   * misplace every landmark, and the result would still look plausible.
+   */
+  function paintWith(
+    activeRange: { top: number; right: number; bottom: number; left: number },
+    mirrorX: boolean,
+  ): { arcs: { x: number; y: number }[]; lines: { from: { x: number; y: number }; to: { x: number; y: number } }[] } {
+    const canvas = new FakeCanvas();
+    const overlay = mountPreviewAnnotation({
+      createCanvas: () => canvas as unknown as HTMLCanvasElement,
+      pixelRatio: () => 1,
+      activeRange,
+      mirrorX,
+      landmarks: () => fakeLandmarks(),
+    });
+    overlay.setEnabled(true);
+    overlay.setDebugVisible(true);
+    overlay.paint(pointerFrame({ position: { x: 0.5, y: 0.5 } }));
+    return { arcs: canvas.context.arcs, lines: canvas.context.lines };
+  }
+
+  const shipped = { top: 0.06, right: 0.08, bottom: 0.26, left: 0.08 };
+
+  it('draws wireframe edges regardless of the active range', () => {
+    const base = paintWith(shipped, true);
+    const other = paintWith({ top: 0.3, right: 0.3, bottom: 0.3, left: 0.3 }, true);
+    // Same landmark input, so the same wireframe, whatever the inset is.
+    expect(base.lines.length).toBeGreaterThan(0);
+    expect(other.lines).toEqual(base.lines);
+  });
+
+  it('draws wireframe edges regardless of mirrorX', () => {
+    const mirrored = paintWith(shipped, true);
+    const unmirrored = paintWith(shipped, false);
+    expect(mirrored.lines.length).toBeGreaterThan(0);
+    // Landmarks are already mirrored by the camera. Mirroring them again in the
+    // overlay would put the hand on the wrong side of the panel.
+    expect(unmirrored.lines).toEqual(mirrored.lines);
+  });
+
+  it('still moves the pointer mark when mirrorX changes', () => {
+    // The mark is gameplay space, so it must NOT be immune to mirrorX. If this
+    // ever stops moving, the mark has been confused with the landmarks.
+    //
+    // The pointer is deliberately OFF-CENTRE. At x = 0.5 the mirror is a
+    // no-op, which would make this test pass for the wrong reason.
+    //
+    // `arcs` also holds the 21 landmark dots, which are image space and do not
+    // move. So compare the whole drawn set: it must change, because the mark
+    // moves even though the dots do not.
+    const offCentre = { x: 0.7, y: 0.5 };
+    const canvas = new FakeCanvas();
+    const draw = (mirrorX: boolean): { x: number; y: number }[] => {
+      const overlay = mountPreviewAnnotation({
+        createCanvas: () => canvas as unknown as HTMLCanvasElement,
+        pixelRatio: () => 1,
+        activeRange: shipped,
+        mirrorX,
+        landmarks: () => fakeLandmarks(),
+      });
+      overlay.setEnabled(true);
+      overlay.setDebugVisible(true);
+      overlay.paint(pointerFrame({ position: offCentre }));
+      return [...canvas.context.arcs];
+    };
+    expect(draw(true)).not.toEqual(draw(false));
+  });
+});

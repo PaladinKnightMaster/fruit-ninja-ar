@@ -83,8 +83,10 @@ describe('camera capture', () => {
         height: { ideal: 720 },
       },
     });
+    // Hidden with no debug flag, and the element is still attached: inference
+    // needs the stream even though nothing is ever displayed.
     expect(video.hidden).toBe(true);
-    expect(video.style.cssText).toBe('');
+    expect(video.style.cssText).toBe('display:none;');
     expect(parent.child).toBe(video);
 
     await capture.stop();
@@ -139,7 +141,7 @@ describe('camera capture', () => {
     await gate;
   });
 
-  it('shows a small preview only when the debug flag is on', async () => {
+  it('never displays the camera element, even with the debug flag on', async () => {
     const video = fakeVideo();
     const capture = createCameraCapture({
       onFrame: () => undefined,
@@ -152,15 +154,13 @@ describe('camera capture', () => {
     });
     await capture.open();
 
-    expect(video.hidden).toBe(false);
-    // The preview fills whatever parent it is attached to rather than carrying
-    // its own fixed box. The dev shell sizes that parent to the capture aspect;
-    // a fixed size here would crop a 16:9 frame inside a 4:3 box, which hid
-    // both lateral active-range edges exactly when the pointer clamped there.
-    // `object-fit: contain` keeps the whole frame visible at any parent size.
-    expect(video.style.cssText).toContain('width:100%');
-    expect(video.style.cssText).toContain('object-fit:contain');
-    expect(video.style.cssText).not.toContain('object-fit:cover');
+    // ADR-018: no camera imagery anywhere in the development path. Debug output
+    // gets pasted into issues and screen recordings, and a live preview
+    // captures whatever was behind the developer. The element still streams,
+    // because inference needs frames; only the display is removed, and the
+    // debug panel draws a landmark wireframe instead.
+    expect(video.hidden).toBe(true);
+    expect(video.style.cssText).toContain('display:none');
   });
 
   it('falls back to new video times when requestVideoFrameCallback is missing', async () => {
