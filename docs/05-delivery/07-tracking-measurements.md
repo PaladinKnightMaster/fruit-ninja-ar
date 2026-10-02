@@ -347,7 +347,85 @@ so a far hand is tracked more accurately even though nothing in the data can
 prove how far away it was. The player may already be getting real benefit from
 that with no measurement to demonstrate it.
 
-## Slash speed distribution
+## After ADR-018 — landmark wireframe preview
+
+Source: `camera-slice-debug-session.json`, 107 s round, the longest so far. Same
+config: `activeRange {0.06, 0.08, 0.26, 0.08}`, capture granted 1280×720.
+
+**Privacy constraint verified: the recorded session contains no landmarks.** The
+timeline columns are `tMs, frameMs, inferenceMs, inputAgeMs, trackingState,
+pointerX, pointerY, activeFruitCount, confidence, tipVisibility, handScaleM`.
+ADR-018's guardrail that landmark data must not enter the recorded schema holds
+in practice, not just in code.
+
+**The overlay costs nothing measurable.** Frame time median 0.60 ms and p95
+0.70 ms, with the wireframe drawing every frame and the panel filling an opaque
+background. That is unchanged from before the wireframe existed (0.5 / 0.7).
+Inference p50 26.8 ms, p95 43.9 ms; vision rate 26.8 Hz; `maxInFlightFrames` 1.
+
+| Metric | Inset 0.26, video preview | Inset 0.26, wireframe |
+|---|---:|---:|
+| Frame time p95 | 0.7 ms | 0.7 ms |
+| Inference p95 | 44.5 ms | 43.9 ms |
+| Vision rate | 26.8 Hz | 26.8 Hz |
+| Miss rate | 48.8% | 48.8% |
+| Slashes in round | 40 | 61 |
+
+Miss rate is identical at 48.8% and the round was 46% longer, so the change is
+not a gameplay regression.
+
+### Tracking got worse in this round, and the cause is not the overlay
+
+| Metric | Previous round | This round |
+|---|---:|---:|
+| Transitions per second | 0.96 | 1.82 |
+| Untracked time share | 7.6% | 18.2% |
+| Loss, y 0.25–0.50 | 0.4% | 11.2% |
+| Loss, y 0.50–0.75 | 4.4% | 18.7% |
+| Loss, y 0.95–1.00 | 34.8% | 81.9% |
+
+Loss climbs steadily through the round rather than being uniform:
+
+| Window | Loss |
+|---|---:|
+| 45–60s | 9.1% |
+| 60–75s | 16.0% |
+| 75–90s | 24.1% |
+| 90–105s | 69.4% |
+
+That is a time-dependent degradation, which the overlay cannot explain: inference
+p50 stays flat at 26.7–27.4 ms across every window, `maxInFlightFrames` is 1, and
+the late-window pointer median is `y 0.59`, mid-play-area rather than pinned at
+an edge. The bottom band worsened, but so did the middle of the screen, which no
+inset change can cause.
+
+The most likely explanations are session conditions rather than code: a longer
+107-second round with the camera running continuously, and `handScaleM` p50
+0.0969 against 0.0976 previously, which is within noise. Nothing in this capture
+distinguishes a longer hot session from changed lighting or a different seated
+position.
+
+**This is not a clean A/B.** The wireframe and the degraded tracking changed in
+the same round, so the overlay cannot be cleared or blamed from this data alone.
+What can be said is that frame time, inference time, vision rate, and miss rate
+are all unchanged, so the overlay is not consuming the budget that tracking
+depends on. A shorter round with the wireframe on would separate the two.
+
+## Slash speed distribution, second capture
+
+61 slices, against 40 in the previous capture:
+
+| | Previous | This round |
+|---|---:|---:|
+| median | 0.00164 | 0.00173 |
+| p95 | 0.00342 | 0.00343 |
+| max | 0.00576 | 0.00918 |
+
+Median and p95 agree closely across two independent rounds, which is enough to
+treat this as a stable distribution for one player. A `referenceSpeed` for
+spark intensity can be set from it. The maximum is nearly 3× the previous one, so
+any intensity scale needs a clamp or a single unusually hard swipe would produce
+an absurd burst.
 
 First capture with the field recorded. 40 slices:
 
