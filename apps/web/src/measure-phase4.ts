@@ -4,7 +4,7 @@ import {
   createPlayableSession,
   defaultGameConfig,
 } from '@camera-slice/game-core';
-import { createCameraCapture, captureVideoConstraints } from '@camera-slice/input-camera';
+import { DEBUG_HIDDEN_STYLE, createCameraCapture, captureVideoConstraints } from '@camera-slice/input-camera';
 import { createFreshPointerGate, createMinimalMouseScene } from '@camera-slice/renderer-playcanvas';
 import { createIndexTipVision, createIndexTipWorkerClient } from '@camera-slice/vision-mediapipe';
 import type { IndexTipVision } from '@camera-slice/vision-mediapipe';
@@ -258,7 +258,7 @@ async function run(): Promise<void> {
   if (!video) {
     throw new Error('camera video was not created');
   }
-  if (!video.hidden || video.style.cssText !== '') {
+  if (!video.hidden || video.style.cssText !== DEBUG_HIDDEN_STYLE) {
     throw new Error('camera preview was visible without the debug flag');
   }
   if (typeof video.requestVideoFrameCallback !== 'function') {
@@ -273,7 +273,7 @@ async function run(): Promise<void> {
   await sleep(durationMs);
   clearInterval(queueTimer);
   sampleQueue();
-  const previewHidden = video.hidden === true && video.style.cssText === '';
+  const previewHidden = video.hidden === true && video.style.cssText === DEBUG_HIDDEN_STYLE;
   const frameWidth = video.videoWidth;
   const frameHeight = video.videoHeight;
   const counts = capture.frameCounts();
@@ -623,7 +623,7 @@ async function runFruitScene(input: {
     if (!video) {
       throw new Error('camera video was not created');
     }
-    if (!video.hidden || video.style.cssText !== '') {
+    if (!video.hidden || video.style.cssText !== DEBUG_HIDDEN_STYLE) {
       throw new Error('camera preview was visible without the debug flag');
     }
     if (typeof video.requestVideoFrameCallback !== 'function') {
@@ -645,7 +645,7 @@ async function runFruitScene(input: {
     recording = false;
     clearInterval(queueTimer);
     sampleQueue();
-    const previewHidden = video.hidden === true && video.style.cssText === '';
+    const previewHidden = video.hidden === true && video.style.cssText === DEBUG_HIDDEN_STYLE;
     const frameWidth = video.videoWidth;
     const frameHeight = video.videoHeight;
     const counts = capture.frameCounts();

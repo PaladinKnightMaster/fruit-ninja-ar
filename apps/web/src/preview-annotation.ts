@@ -29,6 +29,7 @@
  */
 
 import type { PointerState } from '@camera-slice/contracts';
+import { MIN_RANGE_EXTENT } from '@camera-slice/input-core';
 import type { ActiveRange } from '@camera-slice/input-core';
 
 /** Frame-space rectangle, in normalized units, matching `activeRangeRect`. */
@@ -70,15 +71,6 @@ interface ResolvedSpan {
   start: number;
   extent: number;
 }
-
-/**
- * Smallest usable extent of a sanitised span, as a fraction of the frame. This
- * matches `input-core`'s `MIN_RANGE_EXTENT`, because the overlay has to invert
- * the same rectangle the transform applies. Duplicated rather than imported
- * because the constant is not part of `input-core`'s public surface, and
- * `apps/web` may not edit that package.
- */
-const MIN_RANGE_EXTENT = 0.01;
 
 /** Largest per-axis inset sum that still leaves `MIN_RANGE_EXTENT` of extent. */
 const MAX_RANGE_INSET_SUM = 1 - MIN_RANGE_EXTENT;

@@ -58,22 +58,15 @@ export interface PreviewAnnotationOptions {
 export const previewAnnotationCanvasId = 'camera-preview-annotation';
 
 /**
- * Width and height of the shipped debug preview box.
+ * Width and height of the shipped debug preview box (384×216, 16:9).
  *
- * These MUST match `DEBUG_PREVIEW_STYLE` in
- * `packages/input-camera/src/camera-capture.ts` and `debugPreviewBoxStyle` in
- * `camera-preview.ts`. The video is positioned by the camera package, the
- * wrapper and the annotation canvas are sized here, and a mismatch would put
- * every mark in the wrong place while the overlay still looked plausible.
- *
- * 16:9 to match the 1280x720 capture. A 4:3 box with `object-fit: cover` crops
- * the sides of a 16:9 frame, which hid both lateral active-range edges at frame
- * x 0.08 and 0.92 exactly when the pointer was clamped there.
+ * Sized at 16:9 to match the 1280×720 capture aspect ratio so image-space
+ * landmarks and active-range geometry draw without aspect distortion.
  */
 export const PREVIEW_BOX_WIDTH = 384;
 export const PREVIEW_BOX_HEIGHT = 216;
 
-/** Corner placement shared by the wrapper and the camera package's video style. */
+/** Corner placement and size of the debug preview wrapper. */
 export const PREVIEW_BOX_STYLE = `position:fixed;right:12px;bottom:12px;width:${PREVIEW_BOX_WIDTH}px;height:${PREVIEW_BOX_HEIGHT}px;`;
 
 /** Colour of the active-range rectangle. Deliberately not a "safe" green. */

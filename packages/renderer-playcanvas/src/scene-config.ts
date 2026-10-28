@@ -113,14 +113,15 @@ export const sparkSpeedPerMs = 0.0004;
 /**
  * A median slice. Below this a slice is weaker than typical, above stronger.
  *
- * MEASURED, on one player, one machine, one browser, in debug mode with a
- * visible overlay. Two independent camera captures recorded 101 real slices:
- * median 0.00164 then 0.00173, p95 0.00342 then 0.00343, max 0.00576 then
- * 0.00918. Median and p95 agree across the two rounds, so this is a stable
- * distribution for that setup. It is NOT validated across other players,
- * devices, or lighting, and no capture can say whether the result feels better.
- * Units are normalized gameplay units per millisecond, the same unit as
- * `PointerState.speed` and `SlashConfig.minSpeed`. Source:
+ * MEASURED, on one player, one machine, one browser across two independent
+ * camera captures totalling 101 real slices (40 in the first round, 61 in the
+ * second): median 0.00164 across 40 slices and 0.00173 across 61 slices
+ * (~5.5% spread), p95 0.00342 and 0.00343 (~0.3% spread), max 0.00576 and
+ * 0.00918. `0.00173` is the second capture's median, used as a 101-sample
+ * starting estimate from one player in one browser. It is NOT validated across
+ * other players, devices, or lighting, and no capture can say whether the
+ * result feels better. Units are normalized gameplay units per millisecond,
+ * the same unit as `PointerState.speed` and `SlashConfig.minSpeed`. Source:
  * `docs/05-delivery/07-tracking-measurements.md`.
  */
 export const sparkReferenceSpeed = 0.00173;

@@ -15,14 +15,13 @@ export interface CameraPreviewControl {
 }
 
 /**
- * Create the positioned wrapper that holds the camera `<video>` and the
+ * Create the positioned wrapper that holds the hidden camera `<video>` and the
  * annotation canvas.
  *
- * The camera package appends its video to whatever parent it is given, and this
- * wrapper is that parent. It exists so the annotation canvas can be positioned
- * over the video with `position: absolute` and share its box. The package's own
- * `DEBUG_PREVIEW_STYLE` and `setDebugPreview` are untouched; the wrapper is
- * presentation owned by the app.
+ * The camera package appends its `<video>` (always `display:none` per ADR-018)
+ * to whatever parent it is given, and this wrapper is that parent. It sizes the
+ * 384×216 (16:9) debug preview panel so the annotation canvas fills the box with
+ * `position: absolute`.
  *
  * Returns the wrapper and the annotation canvas, already stacked, so the caller
  * appends one element rather than two siblings that could drift apart.
@@ -34,10 +33,8 @@ export function createCameraPreviewWrapper(options?: {
   const container = options?.createContainer?.() ?? document.createElement('div');
   const canvas = options?.createCanvas?.() ?? document.createElement('canvas');
   container.id = cameraPreviewWrapperId;
-  // `position: fixed` matches where the package parks the video, so the wrapper
-  // sits in the same corner and the canvas covers it exactly. The size is the
-  // shared constant so the wrapper, the annotation canvas, and the package's
-  // video style cannot drift apart.
+  // Fixed in the bottom-right corner at the shared 384×216 (16:9) panel size so
+  // the wrapper and the annotation canvas share one exact box.
   container.style.cssText = `${PREVIEW_BOX_STYLE}z-index:3;`;
   container.append(canvas);
   return { wrapper: container, canvas };

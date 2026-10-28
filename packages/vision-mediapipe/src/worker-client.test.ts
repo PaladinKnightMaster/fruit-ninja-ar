@@ -187,11 +187,16 @@ describe('index tip worker client', () => {
     });
   });
 
-  it('keeps tip visibility and hand scale across the worker boundary', async () => {
+  it('keeps tip visibility, hand scale, and landmarks across the worker boundary', async () => {
     const { vision, worker } = await startedClient();
     const pending = vision.analyze(fakeVideo(), 55);
     releaseBitmap();
     await flush();
+
+    const landmarks = Array.from({ length: 21 }, (_, index) => ({
+      x: index / 20,
+      y: 1 - index / 20,
+    }));
 
     worker.emit({
       type: 'observation',
@@ -203,12 +208,53 @@ describe('index tip worker client', () => {
         indexTip: { x: 0.4, y: 0.6 },
         tipVisibility: 0.66,
         handScaleM: 0.08,
+        landmarks,
       },
     });
 
     const observation = await pending;
     expect(observation?.tipVisibility).toBe(0.66);
     expect(observation?.handScaleM).toBeCloseTo(0.08, 5);
+    expect(observation?.landmarks).toEqual(landmarks);
+  });
+
+  it('omits malformed, short, long, or non-finite landmarks across the worker boundary', async () => {
+    const { vision, worker } = await startedClient();
+    const valid = Array.from({ length: 21 }, (_, index) => ({
+      x: index / 20,
+      y: 0.5,
+    }));
+    const cases: unknown[] = [
+      valid.slice(0, 20),
+      [...valid, { x: 0.5, y: 0.5 }],
+      valid.map((point, index) => (index === 8 ? { x: Number.NaN, y: point.y } : point)),
+      valid.map((point, index) => (index === 8 ? { x: point.x, y: Number.POSITIVE_INFINITY } : point)),
+      valid.map((point, index) => (index === 8 ? null : point)),
+      'not-an-array',
+    ];
+
+    for (const [index, badLandmarks] of cases.entries()) {
+      const pending = vision.analyze(fakeVideo(), 100 + index);
+      releaseBitmap();
+      await flush();
+
+      worker.emit({
+        type: 'observation',
+        inferenceMs: 5,
+        observation: {
+          sourceTimestampMs: 100 + index,
+          handPresent: true,
+          confidence: 0.8,
+          indexTip: { x: 0.4, y: 0.6 },
+          landmarks: badLandmarks,
+        },
+      });
+
+      const observation = await pending;
+      expect(observation).not.toBeNull();
+      expect(observation).not.toHaveProperty('landmarks');
+      expect(observation?.landmarks).toBeUndefined();
+    }
   });
 
   it('rejects an in-flight frame when the worker reports an error', async () => {

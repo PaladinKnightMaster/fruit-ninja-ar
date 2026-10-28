@@ -101,6 +101,67 @@ describe('camera vision diagnostics', () => {
     expect(pushed[0]).not.toHaveProperty('handScaleM');
     expect(pushed[0]?.handScaleM).toBeUndefined();
   });
+
+  it('preserves landmarks through withFrameTime and exposes them on latestLandmarks()', async () => {
+    const video = fakeVideo();
+    const callbacks = (video as unknown as FakeVideo).callbacks;
+    const landmarks = Array.from({ length: 21 }, (_, index) => ({
+      x: index / 20,
+      y: 1 - index / 20,
+    }));
+    let frameCount = 0;
+    const camera = createCameraPointerProvider({
+      tracking: tracking,
+      minSpeed: 0.001,
+      nowMs: () => 500,
+      analyze: () => {
+        frameCount += 1;
+        if (frameCount === 1) {
+          return Promise.resolve({
+            sourceTimestampMs: 999,
+            handPresent: true,
+            confidence: 0.9,
+            indexTip: { x: 0.2, y: 0.4 },
+            landmarks,
+          });
+        }
+        return Promise.resolve({
+          sourceTimestampMs: 1000,
+          handPresent: false,
+          confidence: 0,
+        });
+      },
+      parent: fakeParent(),
+      createVideo: () => video,
+      mediaDevices: {
+        getUserMedia: () => Promise.resolve({ getTracks: () => [fakeTrack()] } as unknown as MediaStream),
+      },
+    });
+
+    expect(camera.latestLandmarks()).toBeNull();
+    await camera.start();
+    callbacks[0]?.(10, { presentationTime: 40 } as VideoFrameCallbackMetadata);
+    await flush();
+
+    expect(pushed[0]).toEqual({
+      sourceTimestampMs: 40,
+      handPresent: true,
+      confidence: 0.9,
+      indexTip: { x: 0.2, y: 0.4 },
+      landmarks,
+    });
+    expect(camera.latestLandmarks()).toEqual(landmarks);
+
+    callbacks[1]?.(20, { presentationTime: 80 } as VideoFrameCallbackMetadata);
+    await flush();
+
+    expect(pushed[1]).toEqual({
+      sourceTimestampMs: 80,
+      handPresent: false,
+      confidence: 0,
+    });
+    expect(camera.latestLandmarks()).toBeNull();
+  });
 });
 
 describe('camera pointer quality', () => {

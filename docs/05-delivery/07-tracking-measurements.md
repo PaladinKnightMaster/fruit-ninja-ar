@@ -358,10 +358,12 @@ pointerX, pointerY, activeFruitCount, confidence, tipVisibility, handScaleM`.
 ADR-018's guardrail that landmark data must not enter the recorded schema holds
 in practice, not just in code.
 
-**The overlay costs nothing measurable.** Frame time median 0.60 ms and p95
-0.70 ms, with the wireframe drawing every frame and the panel filling an opaque
-background. That is unchanged from before the wireframe existed (0.5 / 0.7).
-Inference p50 26.8 ms, p95 43.9 ms; vision rate 26.8 Hz; `maxInFlightFrames` 1.
+**PlayCanvas `frameMs`, inference time, and vision rate were unchanged with the
+wireframe active.** PlayCanvas `frameMs` median was 0.60 ms and p95 0.70 ms,
+unchanged from before the wireframe existed (0.5 / 0.7 ms); inference p50 was
+26.8 ms, p95 43.9 ms; vision rate 26.8 Hz; `maxInFlightFrames` 1. Note that
+`frameMs` measures PlayCanvas update-to-`frameend` only: the 2D debug canvas
+repaint runs outside PlayCanvas `frameMs` and is not included in that column.
 
 | Metric | Inset 0.26, video preview | Inset 0.26, wireframe |
 |---|---:|---:|

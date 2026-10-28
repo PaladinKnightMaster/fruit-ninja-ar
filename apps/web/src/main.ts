@@ -44,16 +44,6 @@ const browserClock: GameClock = {
 };
 
 /**
- * Cap on retained debug canvas timings in the shell.
- *
- * A debug page can stay open indefinitely, so the array is bounded. This is a
- * sample buffer, not a recording: the recorded session schema is unchanged by
- * this tool, and the full distribution is collected by the measurement page
- * that already owns `recordCanvas`.
- */
-const CANVAS_TIMING_SAMPLE_CAPACITY = 2048;
-
-/**
  * Granted capture size, sampled from the live video element the camera
  * provider hands to `analyze`. `getUserMedia` treats the width and height as
  * ideal, so the browser may silently grant less than the constraint asked for.
@@ -163,15 +153,6 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     // mutates game state, steps the game, or emits events.
     let previewWrapper: HTMLElement | null = null;
     let annotation: PreviewAnnotationCanvas | null = null;
-    /**
-     * Debug canvas timings for this page, including the preview annotation.
-     *
-     * Bounded on purpose: a debug page runs indefinitely, so an unbounded array
-     * would grow for as long as the tab is open. The newest sample is all the
-     * shell has ever used, and the headless measurement page collects its own
-     * full distribution through the same `recordCanvas` hook.
-     */
-    const canvasTiming: number[] = [];
     const cameraPreview: CameraPreviewControl | null = import.meta.env.DEV
       ? mountCameraPreview(document.body, (enabled) => {
           camera?.setDebugPreview(enabled);
@@ -195,17 +176,6 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
 
     const debug: DebugPanel | null = import.meta.env.DEV
       ? mountDevelopmentDebug(document.body, {
-          // The annotation repaint is timed on the same `recordCanvas` hook the
-          // collider canvas already uses, so the debug canvas cost in a recorded
-          // session covers both and neither canvas is added silently. This hook
-          // is deliberately NOT routed into `noteRenderMs`: that metric is
-          // documented as the PlayCanvas update-to-frameend time, and folding
-          // canvas time into it would redefine a recorded column rather than
-          // measure a new thing. `measure-visual.ts` is the page that already
-          // collects `recordCanvas` samples, and the annotation shows up in it.
-          recordCanvas(record): void {
-            canvasTiming.push(record.canvasMs);
-          },
           onVisibleChange(visible: boolean): void {
             cameraPreview?.setVisible(visible);
             annotation?.setDebugVisible(visible);
@@ -372,22 +342,10 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
           quality: selection.useCamera && camera ? camera.inputQuality() : provider.inputQuality(),
         });
         // Repainted here rather than in its own loop, so the annotation costs
-        // exactly one draw per debug frame and never draws at all when the
+        // at most one draw per debug frame and never draws at all when the
         // debug control is off. It reads the same `PointerState` the game just
         // advanced on, in the same frame, and never mutates it.
-        //
-        // Timed separately from `debug.paint` so the collider canvas timing
-        // stays comparable to previous captures, and the cost is recorded
-        // rather than assumed to be zero. `annotation.paint` returns
-        // immediately unless both the debug control and the preview are on.
-        if (annotation) {
-          const startedAt = performance.now();
-          annotation.paint(latest);
-          const elapsedMs = performance.now() - startedAt;
-          if (canvasTiming.length < CANVAS_TIMING_SAMPLE_CAPACITY) {
-            canvasTiming.push(elapsedMs);
-          }
-        }
+        annotation?.paint(latest);
       }
       return advanced.frame;
     });

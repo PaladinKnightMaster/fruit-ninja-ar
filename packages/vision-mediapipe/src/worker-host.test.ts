@@ -81,7 +81,7 @@ describe('vision worker host', () => {
     expect(closed).toBe(2);
   });
 
-  it('keeps tip visibility and hand scale when stamping the posted observation', async () => {
+  it('keeps tip visibility, hand scale, and landmarks when stamping the posted observation', async () => {
     const posted: VisionWorkerResponse[] = [];
     let listener: ((event: MessageEvent) => void) | null = null;
     const host: IndexTipWorkerHost = {
@@ -92,6 +92,10 @@ describe('vision worker host', () => {
         listener = next;
       },
     };
+    const landmarks = Array.from({ length: 21 }, (_, index) => ({
+      x: index / 20,
+      y: 1 - index / 20,
+    }));
     attachIndexTipWorker(host, {
       createDetector() {
         return Promise.resolve({
@@ -103,6 +107,7 @@ describe('vision worker host', () => {
               indexTip: { x: 0.25, y: 0.5 },
               tipVisibility: 0.66,
               handScaleM: 0.08,
+              landmarks,
             };
           },
           close() {},
@@ -128,8 +133,12 @@ describe('vision worker host', () => {
       type: 'observation',
       observation: {
         sourceTimestampMs: 50,
+        handPresent: true,
+        confidence: 0.7,
+        indexTip: { x: 0.25, y: 0.5 },
         tipVisibility: 0.66,
         handScaleM: 0.08,
+        landmarks,
       },
     });
   });

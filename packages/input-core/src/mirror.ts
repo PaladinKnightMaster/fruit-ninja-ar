@@ -18,7 +18,7 @@ export interface ActiveRange {
  * to this rather than to nothing, so the mapping still runs and still returns
  * gameplay-space coordinates.
  */
-const MIN_RANGE_EXTENT = 0.01;
+export const MIN_RANGE_EXTENT = 0.01;
 
 /** Largest per-axis inset sum that still leaves `MIN_RANGE_EXTENT` of extent. */
 const MAX_RANGE_INSET_SUM = 1 - MIN_RANGE_EXTENT;
