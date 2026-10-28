@@ -146,8 +146,7 @@ Ordered by value, not by size.
 
 ## Recommended sequence
 
-1. **Whole-branch review.** Cheap, and it may surface something the per-task
-   reviews could not.
+1. **Whole-branch review.** ✅ Completed — see section below.
 2. **Fix the confidence laundering** and add the `below-min-speed` counter fix.
    Both are small, both are measurement-honesty issues, and both belong to the
    theme of this branch.
@@ -160,3 +159,49 @@ Ordered by value, not by size.
    leave the genuinely outstanding ones unchecked with a note.
 6. **Then** the remaining polish, and the visual work the user originally asked
    about.
+
+## Whole-branch review & fix wave (`0ee36a0`)
+
+The independent whole-branch review examined all 35 commits (`231eba3..359260c`,
+72 files) together and surfaced one critical defect, four important findings,
+and five minor findings. All critical and important findings — plus M1, M2, and
+M5 — were resolved in a single fix wave (`0ee36a0`) and verified clean by a
+scoped re-review:
+
+- **C1 (Critical, fixed):** `VisionObservation.landmarks` was populated by
+  `observationFromHandResult` and copied by `withFrameTime`, but dropped at both
+  worker boundaries (`stamped()` in `worker-host.ts` and `readObservation()` in
+  `worker-messages.ts`). Because the live game uses the worker client,
+  `camera.latestLandmarks()` returned `null` on every frame in production. Both
+  worker boundaries now preserve and validate `landmarks` (enforcing the
+  21-point finite all-or-nothing rule in `readObservation`), pinned by
+  falsifiable tests across `worker-host.test.ts`, `worker-client.test.ts`, and
+  `camera-provider.test.ts`.
+- **I1 & M2 (Important, fixed):** `measure-phase4.ts`, `measure-video-frame.ts`,
+  `measure-visual.ts`, and `measure-slice-burst.mjs` still asserted the
+  pre-ADR-018 `video.style.cssText === ''` or `'160px'` precondition.
+  `DEBUG_HIDDEN_STYLE` (`'display:none;'`) is now exported from
+  `@camera-slice/input-camera` and asserted consistently across the measurement
+  pages.
+- **I2 (Important, fixed):** Rewrote the `sparkReferenceSpeed` doc comment in
+  `packages/renderer-playcanvas/src/scene-config.ts` to state both round medians
+  (`0.00164` across 40 slices and `0.00173` across 61 slices, ~5.5% spread),
+  both p95 values (`0.00342` and `0.00343`, ~0.3% spread), and that `0.00173` is
+  the second capture's median.
+- **I3 (Important, fixed):** Added the `withFrameTime` + `latestLandmarks()`
+  live-path test in `packages/input-camera/src/camera-provider.test.ts` claimed
+  by ADR-018's Validation section.
+- **I4 (Important, fixed):** Removed the unread `canvasTiming` array from
+  `apps/web/src/main.ts` and clarified in `07-tracking-measurements.md` that
+  `frameMs` measures PlayCanvas update-to-`frameend` only and does not include
+  the 2D debug overlay canvas repaint.
+- **M1 & M5 (Minor, fixed):** Removed stale comment references to deleted preview
+  constants/crop paths in `apps/web`, and exported `MIN_RANGE_EXTENT` from
+  `@camera-slice/input-core` so `apps/web/src/preview-annotation.ts` imports the
+  single source of truth instead of duplicating it.
+
+**Code gate status after fix wave:** 46 test files (357 unit tests), 16 replay
+tests, `pnpm typecheck`, `pnpm lint`, `pnpm boundaries`, and `pnpm build` all
+pass cleanly. Remaining items before milestone sign-off are the empirical/manual
+checks above (soak, browser matrix, and milestone checklist updates).
+
