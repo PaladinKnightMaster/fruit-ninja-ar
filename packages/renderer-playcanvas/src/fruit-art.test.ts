@@ -32,6 +32,24 @@ describe('authored fruit', () => {
     expect(fruitKindIndex('fruit-1')).toBeGreaterThanOrEqual(0);
     expect(fruitKindIndex('fruit-1')).toBeLessThan(fruitKindCount);
   });
+
+  it('produces smooth high-density 3D lathe meshes with unit-length normals for lighting', () => {
+    for (let kind = 0; kind < fruitKindCount; kind += 1) {
+      const art = authoredFruit(kind);
+      expect(art.whole.positions.length / 3).toBeGreaterThanOrEqual(200);
+      expect(art.halfSkin.positions.length / 3).toBeGreaterThanOrEqual(130);
+      expect(art.halfFlesh.indices.length / 3).toBeGreaterThanOrEqual(16);
+
+      for (const mesh of [art.whole, art.halfSkin, art.halfFlesh]) {
+        for (let i = 0; i < mesh.normals.length; i += 3) {
+          const nx = mesh.normals[i] ?? 0;
+          const ny = mesh.normals[i + 1] ?? 0;
+          const nz = mesh.normals[i + 2] ?? 0;
+          expect(Math.hypot(nx, ny, nz)).toBeCloseTo(1, 5);
+        }
+      }
+    }
+  });
 });
 
 function meshIsValid(data: AuthoredMeshData): boolean {

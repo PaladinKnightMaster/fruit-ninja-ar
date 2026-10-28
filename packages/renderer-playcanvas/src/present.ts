@@ -15,6 +15,13 @@ export interface ActiveFruitVisual {
   fruitId: string;
   position: NormalizedGameplayVec2;
   colliderRadius: number;
+  rotation: number;
+  velocity: NormalizedGameplayVec2;
+}
+
+export interface FruitMotionSnapshot {
+  velocity: NormalizedGameplayVec2;
+  rotation: number;
 }
 
 /**
@@ -36,6 +43,10 @@ export interface HitFeedbackVisual {
   colliderRadius: number;
   /** Presentation clock time when this split hides, in milliseconds. */
   hideAtMs: number;
+  /** Pre-slice velocity for ballistic half continuation. Presentation only. */
+  initialVelocity: NormalizedGameplayVec2;
+  /** Pre-slice angle in radians for half orientation. Presentation only. */
+  initialRotation: number;
 }
 
 export interface PointerVisual {
@@ -114,6 +125,26 @@ export function colliderRadiusFor(
 }
 
 /**
+ * Last drawn motion for a sliced fruit so the halves carry its momentum.
+ * Falls back to stationary upright motion when the fruit was not previously drawn.
+ */
+export function motionForFruit(
+  fruitId: string,
+  current: readonly ActiveFruitVisual[],
+  previous: readonly ActiveFruitVisual[],
+): FruitMotionSnapshot {
+  const currentMotion = motionOf(current, fruitId);
+  if (currentMotion !== null) {
+    return currentMotion;
+  }
+  const previousMotion = motionOf(previous, fruitId);
+  if (previousMotion !== null) {
+    return previousMotion;
+  }
+  return { velocity: { x: 0, y: 0 }, rotation: 0 };
+}
+
+/**
  * Show a split for each new `fruit-sliced` event and keep it until `hideAtMs`.
  * `fruit-missed` and any other event do not create feedback.
  * A repeated id does not take a second slot. The pointer is not an input.
@@ -125,6 +156,7 @@ export function presentHitFeedback(
   nowMs: number,
   durationMs: number,
   poolSize: number,
+  motionFor?: (fruitId: string) => FruitMotionSnapshot,
 ): HitFeedbackVisual[] {
   if (!(poolSize > 0) || !Number.isFinite(nowMs)) {
     return [];
@@ -162,6 +194,13 @@ export function presentHitFeedback(
     if (!Number.isFinite(radius) || radius < 0) {
       continue;
     }
+    const motion = motionFor ? motionFor(payload.fruitId) : null;
+    const initialVelocity =
+      motion && isFiniteVec(motion.velocity)
+        ? { x: motion.velocity.x, y: motion.velocity.y }
+        : { x: 0, y: 0 };
+    const initialRotation =
+      motion && Number.isFinite(motion.rotation) ? motion.rotation : 0;
     seen.add(payload.fruitId);
     next.push({
       fruitId: payload.fruitId,
@@ -174,6 +213,8 @@ export function presentHitFeedback(
       slashSpeed: Number.isFinite(payload.slashSpeed) ? payload.slashSpeed : 0,
       colliderRadius: radius,
       hideAtMs: nowMs + durationMs,
+      initialVelocity,
+      initialRotation,
     });
   }
 
@@ -233,6 +274,10 @@ function visualFrom(fruit: FruitState): ActiveFruitVisual {
     fruitId: fruit.id,
     position: { x: fruit.position.x, y: fruit.position.y },
     colliderRadius: fruit.colliderRadius,
+    rotation: Number.isFinite(fruit.rotation) ? fruit.rotation : 0,
+    velocity: isFiniteVec(fruit.velocity)
+      ? { x: fruit.velocity.x, y: fruit.velocity.y }
+      : { x: 0, y: 0 },
   };
 }
 
@@ -240,6 +285,21 @@ function radiusOf(visuals: readonly ActiveFruitVisual[], fruitId: string): numbe
   for (const visual of visuals) {
     if (visual.fruitId === fruitId) {
       return visual.colliderRadius;
+    }
+  }
+  return null;
+}
+
+function motionOf(
+  visuals: readonly ActiveFruitVisual[],
+  fruitId: string,
+): FruitMotionSnapshot | null {
+  for (const visual of visuals) {
+    if (visual.fruitId === fruitId) {
+      return {
+        velocity: { x: visual.velocity.x, y: visual.velocity.y },
+        rotation: visual.rotation,
+      };
     }
   }
   return null;

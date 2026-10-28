@@ -120,6 +120,9 @@ function fruitScenarioText() {
 async function measureOnce(pageUrl, { runtime, durationMs, steadySkipMs, scene = 'clear' }) {
   const browser = await chromium.launch({
     headless: true,
+    ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH
+      ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH }
+      : {}),
     args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
   });
   const samples = [];
@@ -233,13 +236,22 @@ async function main() {
   const server = spawn(
     'pnpm',
     ['exec', 'vite', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
-    { cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'] },
+    {
+      cwd: root,
+      detached: process.platform !== 'win32',
+      shell: process.platform === 'win32',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
   );
   server.stderr?.on('data', (chunk) => {
     stderr = `${stderr}${chunk.toString()}`.slice(-4000);
   });
   const stopServer = () => {
     if (!server.pid) {
+      return;
+    }
+    if (process.platform === 'win32') {
+      spawn('taskkill', ['/pid', String(server.pid), '/T', '/F'], { stdio: 'ignore' });
       return;
     }
     try {

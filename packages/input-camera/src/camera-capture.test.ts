@@ -86,7 +86,7 @@ describe('camera capture', () => {
     // Hidden with no debug flag, and the element is still attached: inference
     // needs the stream even though nothing is ever displayed.
     expect(video.hidden).toBe(true);
-    expect(video.style.cssText).toBe('display:none;');
+    expect(video.style.cssText).toBe('display: none;');
     expect(parent.child).toBe(video);
 
     await capture.stop();
@@ -160,7 +160,7 @@ describe('camera capture', () => {
     // because inference needs frames; only the display is removed, and the
     // debug panel draws a landmark wireframe instead.
     expect(video.hidden).toBe(true);
-    expect(video.style.cssText).toContain('display:none');
+    expect(video.style.cssText).toContain('display: none');
   });
 
   it('falls back to new video times when requestVideoFrameCallback is missing', async () => {

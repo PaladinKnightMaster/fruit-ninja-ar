@@ -37,7 +37,7 @@ export function captureVideoConstraints(): MediaTrackConstraints {
  * because `detectForVideo` needs frames; it is simply never shown. The debug
  * panel draws a landmark wireframe instead.
  */
-export const DEBUG_HIDDEN_STYLE = 'display:none;';
+export const DEBUG_HIDDEN_STYLE = 'display: none;';
 
 export interface CameraFrame {
   video: HTMLVideoElement;

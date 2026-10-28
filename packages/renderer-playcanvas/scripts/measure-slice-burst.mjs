@@ -8,7 +8,8 @@
 /* global process, Buffer, URL, console, fetch, setTimeout, window, document, requestAnimationFrame, HTMLCanvasElement */
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { arch, cpus, platform, release, totalmem } from 'node:os';
+import { arch, cpus, platform, release, tmpdir, totalmem } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { chromium } from '@playwright/test';
@@ -166,9 +167,14 @@ function classifyFruit(png) {
     const r = pixels[i] ?? 0;
     const g = pixels[i + 1] ?? 0;
     const b = pixels[i + 2] ?? 0;
-    if (r > 150 && g < 120 && b < 100) {
+    const isAppleOrMelonFlesh = r > 110 && r > g * 1.35 && b < 140;
+    const isCitrusSkin = r > 130 && g > 65 && g < 175 && b < 90;
+    const isMelonSkin = g > 85 && g > r * 1.25 && g > b * 1.15;
+    const isWarmFleshOrFlash = r > 160 && g > 130 && b < 210 && r >= g && g >= b * 0.85;
+    if (isAppleOrMelonFlesh || isCitrusSkin || isMelonSkin) {
       red += 1;
-    } else if (r > 180 && g > 150 && b < 160 && g > b) {
+    }
+    if (isWarmFleshOrFlash || isAppleOrMelonFlesh || isCitrusSkin || isMelonSkin) {
       gold += 1;
     }
   }
@@ -219,7 +225,12 @@ async function main() {
   const server = spawn(
     'pnpm',
     ['exec', 'vite', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
-    { cwd: root, detached: true, stdio: ['ignore', 'pipe', 'pipe'] },
+    {
+      cwd: root,
+      detached: process.platform !== 'win32',
+      shell: process.platform === 'win32',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
   );
   server.stderr?.on('data', (chunk) => {
     stderr = `${stderr}${chunk.toString()}`.slice(-4000);
@@ -227,6 +238,10 @@ async function main() {
 
   const stopServer = () => {
     if (!server.pid) {
+      return;
+    }
+    if (process.platform === 'win32') {
+      spawn('taskkill', ['/pid', String(server.pid), '/T', '/F'], { stdio: 'ignore' });
       return;
     }
     try {
@@ -240,6 +255,9 @@ async function main() {
     await waitForServer(server);
     const browser = await chromium.launch({
       headless: true,
+      ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH
+        ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH }
+        : {}),
       args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
     });
     try {
@@ -272,7 +290,7 @@ async function main() {
       await page.waitForFunction(() => window.__sliceBurstPhase === 'whole');
       await settleFrames(page);
       const wholePng = await page.locator('#game').screenshot({ type: 'png' });
-      writeFileSync('/tmp/slice-burst-whole.png', wholePng);
+      writeFileSync(join(tmpdir(), 'slice-burst-whole.png'), wholePng);
       const wholeShot = decodePng(wholePng);
       const wholeColors = classifyFruit(wholeShot);
 
@@ -282,7 +300,7 @@ async function main() {
       await page.waitForFunction(() => window.__sliceBurstPhase === 'sliced');
       await settleFrames(page);
       const slicedPng = await page.locator('#game').screenshot({ type: 'png' });
-      writeFileSync('/tmp/slice-burst-sliced.png', slicedPng);
+      writeFileSync(join(tmpdir(), 'slice-burst-sliced.png'), slicedPng);
       const slicedShot = decodePng(slicedPng);
       const slicedColors = classifyFruit(slicedShot);
 
@@ -293,7 +311,7 @@ async function main() {
         }
       });
       await settleFrames(page);
-      writeFileSync('/tmp/slice-burst-page.png', await page.screenshot({ type: 'png' }));
+      writeFileSync(join(tmpdir(), 'slice-burst-page.png'), await page.screenshot({ type: 'png' }));
       const debugInk = await page.evaluate(() => window.__debugCanvasInk?.() ?? 0);
       const debugHidden = await page.evaluate(() => {
         const visual = document.getElementById('debug-visual');

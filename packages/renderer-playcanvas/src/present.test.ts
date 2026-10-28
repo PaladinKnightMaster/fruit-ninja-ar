@@ -4,6 +4,7 @@ import { hitFeedbackDurationMs } from './scene-config';
 import { sparkSpeedScale } from './effects';
 import {
   colliderRadiusFor,
+  motionForFruit,
   presentActiveFruits,
   presentHitFeedback,
   presentPointer,
@@ -100,6 +101,21 @@ describe('presentActiveFruits', () => {
     );
     expect(next.map((visual) => visual.fruitId)).toEqual(['f-0', 'f-1']);
   });
+
+  it('carries rotation and velocity from active fruit state and sanitizes non-finite motion', () => {
+    const visuals = presentActiveFruits(
+      [],
+      [
+        fruit({ id: 'spinning', rotation: 1.25, velocity: { x: 0.0004, y: -0.0012 } }),
+        fruit({ id: 'broken-motion', rotation: Number.NaN, velocity: { x: Number.NaN, y: 0.1 } }),
+      ],
+      8,
+    );
+    expect(visuals[0]?.rotation).toBeCloseTo(1.25, 8);
+    expect(visuals[0]?.velocity).toEqual({ x: 0.0004, y: -0.0012 });
+    expect(visuals[1]?.rotation).toBe(0);
+    expect(visuals[1]?.velocity).toEqual({ x: 0, y: 0 });
+  });
 });
 
 describe('presentHitFeedback', () => {
@@ -113,6 +129,8 @@ describe('presentHitFeedback', () => {
         slashSpeed: 0.00173,
         colliderRadius: 0.08,
         hideAtMs: 1_000 + hitFeedbackDurationMs,
+        initialVelocity: { x: 0, y: 0 },
+        initialRotation: 0,
       },
     ]);
 
@@ -223,6 +241,26 @@ describe('presentHitFeedback', () => {
     // decision, and returns the neutral 1 rather than a floor or a NaN.
     expect(hits[0]?.slashSpeed).toBe(-0.01);
     expect(sparkSpeedScale(hits[0]?.slashSpeed ?? Number.NaN)).toBe(1);
+  });
+
+  it('carries pre-slice velocity and rotation via motionForFruit into hit feedback', () => {
+    const previous = presentActiveFruits(
+      [],
+      [fruit({ id: 'a', rotation: 0.75, velocity: { x: 0.0003, y: -0.0008 } })],
+      8,
+    );
+    const active = presentActiveFruits(previous, [], 8);
+    const hits = presentHitFeedback(
+      [],
+      [slicedEvent('a')],
+      (fruitId) => colliderRadiusFor(fruitId, active, previous, 0.08),
+      10,
+      hitFeedbackDurationMs,
+      8,
+      (fruitId) => motionForFruit(fruitId, active, previous),
+    );
+    expect(hits[0]?.initialRotation).toBeCloseTo(0.75, 8);
+    expect(hits[0]?.initialVelocity).toEqual({ x: 0.0003, y: -0.0008 });
   });
 });
 

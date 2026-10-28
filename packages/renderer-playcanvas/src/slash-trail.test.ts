@@ -1,6 +1,6 @@
 import type { PointerState } from '@camera-slice/contracts';
 import { describe, expect, it } from 'vitest';
-import { presentSlashTrail } from './slash-trail';
+import { presentSlashTrail, trailSegmentPose } from './slash-trail';
 
 function pointer(overrides: Partial<PointerState> = {}): PointerState {
   return {
@@ -51,5 +51,36 @@ describe('presentSlashTrail', () => {
   it('drops a non-finite point instead of extending the ribbon', () => {
     const previous = presentSlashTrail([], pointer(), 4);
     expect(presentSlashTrail(previous, pointer({ position: { x: Number.NaN, y: 0.2 } }), 4)).toEqual([]);
+  });
+
+  it('computes oriented midpoint, length, angle, and taper for trail segments', () => {
+    const points = [
+      { x: 0.2, y: 0.5 },
+      { x: 0.4, y: 0.5 },
+      { x: 0.4, y: 0.3 },
+    ];
+    const tail = trailSegmentPose(points, 0, 1);
+    const horizontal = trailSegmentPose(points, 1, 1);
+    const upward = trailSegmentPose(points, 2, 1);
+
+    expect(tail).toEqual({
+      midpoint: { x: 0.2, y: 0.5 },
+      length: 0,
+      angleDeg: 0,
+      taper: 1 / 3,
+    });
+    expect(horizontal?.midpoint.x).toBeCloseTo(0.3, 8);
+    expect(horizontal?.midpoint.y).toBeCloseTo(0.5, 8);
+    expect(horizontal?.length).toBeCloseTo(0.2, 8);
+    expect(horizontal?.angleDeg).toBeCloseTo(0, 8);
+    expect(horizontal?.taper).toBeCloseTo(2 / 3, 8);
+
+    // Moving from y=0.5 to y=0.3 is upward on screen (+Y in world space), so +90 deg.
+    expect(upward?.midpoint.x).toBeCloseTo(0.4, 8);
+    expect(upward?.midpoint.y).toBeCloseTo(0.4, 8);
+    expect(upward?.length).toBeCloseTo(0.2, 8);
+    expect(upward?.angleDeg).toBeCloseTo(90, 8);
+    expect(upward?.taper).toBeCloseTo(1, 8);
+    expect(trailSegmentPose(points, 3, 1)).toBeNull();
   });
 });

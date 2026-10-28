@@ -7,6 +7,7 @@ import {
   Color,
   DEVICETYPE_WEBGL2,
   Entity,
+  LightComponentSystem,
   MeshInstance,
   PROJECTION_ORTHOGRAPHIC,
   RESOLUTION_AUTO,
@@ -15,13 +16,12 @@ import {
   createGraphicsDevice,
 } from 'playcanvas';
 import type { GraphicsDevice } from 'playcanvas';
-import { feedbackAgeMs, sparkOffset } from './effects';
+import { feedbackAgeMs, sliceHalfPose, sparkOffset, sparkScaleFactor } from './effects';
 import { graphicsBackendLabel } from './graphics-backend';
 import { fruitKindIndex } from './fruit-art';
 import { createFruitMeshLibrary } from './fruit-meshes';
 import type { FruitMeshLibrary } from './fruit-meshes';
 import {
-  gameplayPerpendicular,
   gameplayToWorld,
   isFiniteVec,
   sphereScaleForGameplayRadius,
@@ -29,6 +29,7 @@ import {
 import type { WorldPoint } from './gameplay-space';
 import {
   colliderRadiusFor,
+  motionForFruit,
   presentActiveFruits,
   presentHitFeedback,
   presentPointer,
@@ -54,7 +55,6 @@ import {
   pointerPlaneZ,
   pointerSlotName,
   primitiveSphereRadius,
-  sliceHalfOffset,
   slicePlaneZ,
   sparkColor,
   sparkDurationMs,
@@ -69,7 +69,7 @@ import {
   trailSlotNames,
 } from './scene-config';
 import { createSliceAudio } from './slice-audio';
-import { presentSlashTrail } from './slash-trail';
+import { presentSlashTrail, trailSegmentPose } from './slash-trail';
 import type { TrailPoint } from './slash-trail';
 
 /**
@@ -163,7 +163,7 @@ export async function createMinimalMouseScene(
   try {
     const options = new AppOptions();
     options.graphicsDevice = device;
-    options.componentSystems = [RenderComponentSystem, CameraComponentSystem];
+    options.componentSystems = [RenderComponentSystem, CameraComponentSystem, LightComponentSystem];
     options.resourceHandlers = [];
     app.init(options);
     app.setCanvasResolution(RESOLUTION_AUTO);
@@ -182,9 +182,46 @@ export async function createMinimalMouseScene(
       throw new Error('PlayCanvas did not attach a camera');
     }
 
+    const keyLight = new Entity('light-key');
+    keyLight.addComponent('light', {
+      type: 'directional',
+      color: new Color(1, 0.98, 0.92),
+      intensity: 1.15,
+      castShadows: false,
+    });
+    // PlayCanvas directional lights shine along local -Y (0, -1, 0). Rotating
+    // by +55 deg around X maps (0, -1, 0) to (0, -cos 55, -sin 55), shining
+    // down and into -Z onto the +Z camera-facing side of the fruit.
+    keyLight.setLocalEulerAngles(55, 0, -25);
+    app.root.addChild(keyLight);
+
+    const fillLight = new Entity('light-fill');
+    fillLight.addComponent('light', {
+      type: 'directional',
+      color: new Color(0.82, 0.9, 1),
+      intensity: 0.55,
+      castShadows: false,
+    });
+    fillLight.setLocalEulerAngles(115, 0, 30);
+    app.root.addChild(fillLight);
+
     const library = createFruitMeshLibrary(device);
-    const skinMaterials = fruitSkinColors.map((color) => createFlatMaterial(color));
-    const fleshMaterials = fruitFleshColors.map((color) => createFlatMaterial(color));
+    const skinMaterials = fruitSkinColors.map((color) =>
+      createShadedMaterial(color, {
+        diffuseScale: 0.68,
+        emissiveScale: 0.52,
+        specular: { r: 0.48, g: 0.45, b: 0.4 },
+        shininess: 64,
+      }),
+    );
+    const fleshMaterials = fruitFleshColors.map((color) =>
+      createShadedMaterial(color, {
+        diffuseScale: 0.52,
+        emissiveScale: 0.62,
+        specular: { r: 0.25, g: 0.23, b: 0.18 },
+        shininess: 36,
+      }),
+    );
     const pointerMaterial = createFlatMaterial(pointerColor);
     const trailMaterial = createFlatMaterial(trailColor);
     const flashMaterial = createFlatMaterial(flashColor);
@@ -247,6 +284,7 @@ export async function createMinimalMouseScene(
         frame.nowMs,
         hitFeedbackDurationMs,
         hitSlots.length,
+        (fruitId) => motionForFruit(fruitId, activeVisuals, previousActive),
       );
       trail = presentSlashTrail(trail, frame.pointer, trailEntities.length);
       try {
@@ -264,7 +302,7 @@ export async function createMinimalMouseScene(
         return;
       }
       placeActiveFruits(fruitSlots, activeVisuals, viewAspect, library, skinMaterials);
-      placeHitFeedback(hitSlots, hitVisuals, viewAspect, library, skinMaterials, fleshMaterials);
+      placeHitFeedback(hitSlots, hitVisuals, frame.nowMs, viewAspect, library, skinMaterials, fleshMaterials);
       placeFlashes(flashEntities, hitVisuals, frame.nowMs, viewAspect);
       placeSparks(sparkEntities, hitVisuals, frame.nowMs, viewAspect);
       placeTrail(trailEntities, trail, viewAspect);
@@ -406,12 +444,15 @@ function placeActiveFruits(
       continue;
     }
     showAt(slot.entity, world, scale, targetPlaneZ);
+    const deg = (visual.rotation * 180) / Math.PI;
+    slot.entity.setLocalEulerAngles(deg * 0.55, deg * 0.35, deg);
   }
 }
 
 function placeHitFeedback(
   slots: readonly HitSlot[],
   visuals: readonly HitFeedbackVisual[],
+  nowMs: number,
   aspect: number,
   library: FruitMeshLibrary,
   skins: readonly StandardMaterial[],
@@ -437,25 +478,42 @@ function placeHitFeedback(
       orthoHalfHeight,
       primitiveSphereRadius,
     );
-    const axis = gameplayPerpendicular(visual.slashDirection) ?? { x: 1, y: 0 };
-    const centerA = {
-      x: visual.position.x + axis.x * sliceHalfOffset,
-      y: visual.position.y + axis.y * sliceHalfOffset,
-    };
-    const centerB = {
-      x: visual.position.x - axis.x * sliceHalfOffset,
-      y: visual.position.y - axis.y * sliceHalfOffset,
-    };
-    const worldA = gameplayToWorld(centerA, aspect, orthoHalfHeight);
-    const worldB = gameplayToWorld(centerB, aspect, orthoHalfHeight);
+    const rawAge = feedbackAgeMs(visual.hideAtMs, nowMs, hitFeedbackDurationMs);
+    const ageMs = rawAge !== null && rawAge >= 0 ? rawAge : 0;
+    const pose = sliceHalfPose(visual, ageMs);
+    if (!pose) {
+      hide(slot.halfA.entity);
+      hide(slot.halfB.entity);
+      continue;
+    }
+    const worldA = gameplayToWorld(pose.centerA, aspect, orthoHalfHeight);
+    const worldB = gameplayToWorld(pose.centerB, aspect, orthoHalfHeight);
     if (!scale || !worldA || !worldB) {
       hide(slot.halfA.entity);
       hide(slot.halfB.entity);
       continue;
     }
-    showAt(slot.halfA.entity, worldA, scale, slicePlaneZ);
-    showAt(slot.halfB.entity, worldB, { x: -scale.x, y: scale.y, z: scale.z }, slicePlaneZ);
+    const scaleA = orientedScale(scale, pose.angleDegA);
+    const scaleB = orientedScale(scale, pose.angleDegB);
+    showAt(slot.halfA.entity, worldA, scaleA, slicePlaneZ);
+    slot.halfA.entity.setLocalEulerAngles(pose.tiltDeg, pose.tiltDeg * 0.6, pose.angleDegA);
+    showAt(slot.halfB.entity, worldB, { x: -scaleB.x, y: scaleB.y, z: scaleB.z }, slicePlaneZ);
+    slot.halfB.entity.setLocalEulerAngles(-pose.tiltDeg, -pose.tiltDeg * 0.6, pose.angleDegB);
   }
+}
+
+function orientedScale(
+  scale: { x: number; y: number; z: number },
+  angleDeg: number,
+): { x: number; y: number; z: number } {
+  const rad = (angleDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return {
+    x: Math.hypot(scale.x * cos, scale.y * sin),
+    y: Math.hypot(scale.x * sin, scale.y * cos),
+    z: scale.z,
+  };
 }
 
 function placeFlashes(
@@ -475,18 +533,30 @@ function placeFlashes(
       hide(entity);
       continue;
     }
-    const scale = sphereScaleForGameplayRadius(
+    const baseScale = sphereScaleForGameplayRadius(
       visual.colliderRadius * flashRadiusScale,
       aspect,
       orthoHalfHeight,
       primitiveSphereRadius,
     );
     const world = gameplayToWorld(visual.position, aspect, orthoHalfHeight);
-    if (!scale || !world) {
+    if (!baseScale || !world) {
       hide(entity);
       continue;
     }
-    showAt(entity, world, scale, flashPlaneZ);
+    const fade = 1 - ageMs / flashDurationMs;
+    const cutDx = visual.slashDirection.x * aspect;
+    const cutDy = -visual.slashDirection.y;
+    const cutAngleDeg =
+      Math.hypot(cutDx, cutDy) > 0 ? (Math.atan2(cutDy, cutDx) * 180) / Math.PI : 0;
+    const aligned = orientedScale(baseScale, cutAngleDeg);
+    const streakScale = {
+      x: aligned.x * (0.82 + 0.22 * fade),
+      y: aligned.y * (0.1 + 0.1 * fade),
+      z: aligned.z * (0.1 + 0.1 * fade),
+    };
+    showAt(entity, world, streakScale, flashPlaneZ);
+    entity.setLocalEulerAngles(0, 0, cutAngleDeg);
   }
 }
 
@@ -508,7 +578,8 @@ function placeSparks(
       continue;
     }
     const offset = sparkOffset(visual, index, ageMs);
-    if (!offset) {
+    const factor = sparkScaleFactor(ageMs, sparkDurationMs);
+    if (!offset || factor === null) {
       hide(entity);
       continue;
     }
@@ -518,7 +589,7 @@ function placeSparks(
       continue;
     }
     const scale = sphereScaleForGameplayRadius(
-      sparkMarkerRadius,
+      sparkMarkerRadius * factor,
       aspect,
       orthoHalfHeight,
       primitiveSphereRadius,
@@ -535,27 +606,33 @@ function placeSparks(
 function placeTrail(entities: readonly Entity[], points: readonly TrailPoint[], aspect: number): void {
   for (let index = 0; index < entities.length; index += 1) {
     const entity = entities[index];
-    const point = points[index];
     if (!entity) {
       continue;
     }
-    if (!point) {
+    const pose = trailSegmentPose(points, index, aspect);
+    if (!pose) {
       hide(entity);
       continue;
     }
-    const fade = points.length > 0 ? (index + 1) / points.length : 1;
-    const scale = sphereScaleForGameplayRadius(
-      trailMarkerRadius * (0.45 + 0.55 * fade),
+    const baseScale = sphereScaleForGameplayRadius(
+      trailMarkerRadius * (0.45 + 0.55 * pose.taper),
       aspect,
       orthoHalfHeight,
       primitiveSphereRadius,
     );
-    const world = gameplayToWorld(point, aspect, orthoHalfHeight);
-    if (!scale || !world) {
+    const world = gameplayToWorld(pose.midpoint, aspect, orthoHalfHeight);
+    if (!baseScale || !world) {
       hide(entity);
       continue;
     }
-    showAt(entity, world, scale, trailPlaneZ);
+    const worldSegmentScale = (pose.length * orthoHalfHeight * 2) / primitiveSphereRadius;
+    const segmentScale = {
+      x: Math.max(baseScale.x, worldSegmentScale + baseScale.y * 0.5),
+      y: baseScale.y,
+      z: baseScale.z,
+    };
+    showAt(entity, world, segmentScale, trailPlaneZ);
+    entity.setLocalEulerAngles(0, 0, pose.angleDeg);
   }
 }
 
@@ -727,6 +804,34 @@ function disableShadows(entity: Entity, name: string): void {
   }
   render.castShadows = false;
   render.receiveShadows = false;
+}
+
+function createShadedMaterial(
+  rgb: { r: number; g: number; b: number },
+  options: {
+    diffuseScale: number;
+    emissiveScale: number;
+    specular: { r: number; g: number; b: number };
+    shininess: number;
+  },
+): StandardMaterial {
+  const material = new StandardMaterial();
+  material.diffuse = new Color(
+    rgb.r * options.diffuseScale,
+    rgb.g * options.diffuseScale,
+    rgb.b * options.diffuseScale,
+  );
+  material.emissive = new Color(
+    rgb.r * options.emissiveScale,
+    rgb.g * options.emissiveScale,
+    rgb.b * options.emissiveScale,
+  );
+  material.specular = new Color(options.specular.r, options.specular.g, options.specular.b);
+  material.shininess = options.shininess;
+  material.useLighting = true;
+  material.cull = CULLFACE_NONE;
+  material.update();
+  return material;
 }
 
 function createFlatMaterial(rgb: { r: number; g: number; b: number }): StandardMaterial {

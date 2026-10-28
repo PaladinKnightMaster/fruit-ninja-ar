@@ -22,6 +22,23 @@ export const pointerMarkerRadius = 0.015;
  */
 export const sliceHalfOffset = 0.1;
 
+/**
+ * Additional perpendicular separation speed for sliced halves, in gameplay units
+ * per millisecond before `sparkSpeedScale` scaling. Presentation only.
+ */
+export const sliceHalfSeparationSpeedPerMs = 0.00028;
+
+/**
+ * Downward presentation gravity applied to sliced halves in gameplay units per ms².
+ * Causes the split halves to arc and fall apart after a cut.
+ */
+export const sliceHalfGravityPerMs2 = 0.0000018;
+
+/**
+ * Counter-rotation speed of sliced halves in radians per millisecond at scale 1.0.
+ */
+export const sliceHalfSpinPerMs = 0.0045;
+
 /** Camera distance along +Z. The camera looks down -Z at the gameplay plane. */
 export const cameraDistance = 5;
 
@@ -34,8 +51,8 @@ export const slicePlaneZ = 0.04;
 /** World Z of a spark, in front of the halves. */
 export const sparkPlaneZ = 0.16;
 
-/** World Z of the hit flash. */
-export const flashPlaneZ = 0.2;
+/** World Z of the hit flash streak, behind the separating halves. */
+export const flashPlaneZ = 0.02;
 
 /** World Z of the slash trail, just behind the pointer. */
 export const trailPlaneZ = 0.22;
