@@ -34,6 +34,8 @@ const missPointer: PointerState = {
   velocity: { x: 0.002, y: 0 },
   speed: 0.002,
   confidence: 1,
+  tipVisibility: null,
+  handScaleM: null,
   trackingState: 'tracked',
   continuous: true,
   slashActive: true,

@@ -21,7 +21,18 @@ describe('observationFromHandResult', () => {
       handPresent: true,
       confidence: 0.81,
       indexTip: { x: 0.42, y: 0.73 },
+      // ADR-018: the first hand only. The second hand in this payload is
+      // ignored, exactly as its index tip is, so the wireframe and the pointer
+      // always describe the same hand.
+      landmarks: landmarks.map((point) => ({ x: point.x, y: point.y })),
     });
+  });
+
+  it('omits landmarks when no hand is present', () => {
+    const observation = observationFromHandResult({ landmarks: [] }, 40);
+    // Absent means unmeasured, never an empty array standing in for a missing
+    // hand: the overlay must draw no hand at all rather than an empty one.
+    expect(observation).not.toHaveProperty('landmarks');
   });
 
   it('reports an empty result as no hand at the same timestamp', () => {
@@ -37,5 +48,104 @@ describe('observationFromHandResult', () => {
     expect(() => observationFromHandResult({ landmarks: 'nope' }, 10)).toThrowError(
       expect.objectContaining({ code: 'malformed-result' }),
     );
+  });
+
+  it('reads tip visibility and hand scale from the landmarker payload', () => {
+    const landmarks = Array.from({ length: 21 }, () => ({
+      x: 0.5,
+      y: 0.5,
+      z: 0,
+      visibility: 0.9,
+    }));
+    const world = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0, visibility: 0.9 }));
+    world[0] = { x: 0, y: 0, z: 0, visibility: 0.9 };
+    world[9] = { x: 0, y: 0.09, z: 0, visibility: 0.9 };
+
+    const observation = observationFromHandResult(
+      {
+        landmarks: [landmarks],
+        worldLandmarks: [world],
+        handedness: [[{ score: 0.9, index: 0, categoryName: 'Right', displayName: 'Right' }]],
+      },
+      7,
+    );
+
+    expect(observation.tipVisibility).toBe(0.9);
+    expect(observation.handScaleM).toBeCloseTo(0.09, 5);
+  });
+
+  it('omits diagnostics when the payload carries no world landmarks', () => {
+    const landmarks = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.8 }));
+
+    const observation = observationFromHandResult(
+      {
+        landmarks: [landmarks],
+        handedness: [[{ score: 0.9, index: 0, categoryName: 'Right', displayName: 'Right' }]],
+      },
+      8,
+    );
+
+    expect(observation.tipVisibility).toBe(0.8);
+    expect(observation.handScaleM).toBeUndefined();
+  });
+
+  it('records a non-finite hand scale as absent rather than NaN', () => {
+    const landmarks = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.7 }));
+    const world = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: Number.NaN, visibility: 0.7 }));
+
+    const observation = observationFromHandResult(
+      {
+        landmarks: [landmarks],
+        worldLandmarks: [world],
+        handedness: [[{ score: 0.9, index: 0, categoryName: 'Right', displayName: 'Right' }]],
+      },
+      9,
+    );
+
+    // Absent means unmeasured, which is a different claim from measured zero.
+    expect(observation.handScaleM).toBeUndefined();
+    expect(observation).not.toHaveProperty('handScaleM', null);
+    expect(observation.handScaleM === undefined || Number.isFinite(observation.handScaleM)).toBe(true);
+  });
+
+  it('reads the world hand scale from the world array length, not the image one', () => {
+    // The image hand has 21 landmarks, the world hand only 10. The guard must
+    // judge the array actually being indexed, so a short world hand is absent.
+    const landmarks = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.9 }));
+    const world = Array.from({ length: 10 }, () => ({ x: 0, y: 0, z: 0, visibility: 0.9 }));
+    world[9] = { x: 0, y: 0.09, z: 0, visibility: 0.9 };
+
+    const observation = observationFromHandResult(
+      {
+        landmarks: [landmarks],
+        worldLandmarks: [world],
+        handedness: [[{ score: 0.9, index: 0, categoryName: 'Right', displayName: 'Right' }]],
+      },
+      11,
+    );
+
+    expect(observation.tipVisibility).toBe(0.9);
+    expect(observation.handScaleM).toBeUndefined();
+  });
+
+  it('reports absent rather than a measured scale for a non-numeric world coordinate', () => {
+    // `Number(null)` is 0 and `Number("0.09")` is 0.09, so a coercive reader
+    // would report a confident measurement for a malformed payload.
+    for (const malformed of [null, '0.09']) {
+      const landmarks = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.9 }));
+      const world = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0, visibility: 0.9 }));
+      world[9] = { x: malformed, y: 0.09, z: 0, visibility: 0.9 };
+
+      const observation = observationFromHandResult(
+        {
+          landmarks: [landmarks],
+          worldLandmarks: [world],
+          handedness: [[{ score: 0.9, index: 0, categoryName: 'Right', displayName: 'Right' }]],
+        },
+        12,
+      );
+
+      expect(observation.handScaleM).toBeUndefined();
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { createCameraCapture } from '@camera-slice/input-camera';
+import { DEBUG_HIDDEN_STYLE, createCameraCapture } from '@camera-slice/input-camera';
 import { createIndexTipVision } from '@camera-slice/vision-mediapipe';
 
 /**
@@ -92,7 +92,7 @@ async function run(): Promise<void> {
   if (!video) {
     throw new Error('camera video was not created');
   }
-  if (!video.hidden || video.style.cssText !== '') {
+  if (!video.hidden || video.style.cssText !== DEBUG_HIDDEN_STYLE) {
     throw new Error('camera preview was visible without the debug flag');
   }
   if (typeof video.requestVideoFrameCallback !== 'function') {
@@ -119,7 +119,7 @@ async function finish(input: {
   sourceTimestamps: number[];
 }): Promise<void> {
   const video = input.capture.video;
-  const previewHidden = video?.hidden === true && video.style.cssText === '';
+  const previewHidden = video?.hidden === true && video.style.cssText === DEBUG_HIDDEN_STYLE;
   const frameWidth = video?.videoWidth ?? 0;
   const frameHeight = video?.videoHeight ?? 0;
   const graphics = readGraphics();

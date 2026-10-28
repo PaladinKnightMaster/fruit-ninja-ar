@@ -105,10 +105,77 @@ export const flashDurationMs = 140;
 export const sparkDurationMs = 260;
 
 /**
- * Spark drift in gameplay units per millisecond.
+ * Spark drift in gameplay units per millisecond, before intensity scaling.
  * Not a simulation velocity and not read by collision.
  */
 export const sparkSpeedPerMs = 0.0004;
+
+/**
+ * A median slice. Below this a slice is weaker than typical, above stronger.
+ *
+ * MEASURED, on one player, one machine, one browser across two independent
+ * camera captures totalling 101 real slices (40 in the first round, 61 in the
+ * second): median 0.00164 across 40 slices and 0.00173 across 61 slices
+ * (~5.5% spread), p95 0.00342 and 0.00343 (~0.3% spread), max 0.00576 and
+ * 0.00918. `0.00173` is the second capture's median, used as a 101-sample
+ * starting estimate from one player in one browser. It is NOT validated across
+ * other players, devices, or lighting, and no capture can say whether the
+ * result feels better. Units are normalized gameplay units per millisecond,
+ * the same unit as `PointerState.speed` and `SlashConfig.minSpeed`. Source:
+ * `docs/05-delivery/07-tracking-measurements.md`.
+ */
+export const sparkReferenceSpeed = 0.00173;
+
+/**
+ * Floor on the intensity scale, so a barely-threshold slice still reads. A
+ * scale of 0 would be invisible sparks, which reads as a slice that did not
+ * register when it did. `SlashConfig.minSpeed` is 0.001, which scales to 0.58
+ * here, so a real threshold slice sits above this floor anyway.
+ */
+export const sparkMinSpeedScale = 0.5;
+
+/**
+ * Ceiling on the intensity scale. Required, not stylistic: the observed maximum
+ * was 0.00918, which is 5.3x the reference. Without this clamp one unusually
+ * hard swipe flings sparks across the whole play area.
+ */
+export const sparkMaxSpeedScale = 2.0;
+
+/**
+ * Weight of the perpendicular term in the burst centre,
+ * `normalize(d + crossSpread * perpendicular(d))`. Zero would put every spark
+ * exactly on the cut; higher values lean the fan further off it. Above 1 the
+ * perpendicular would dominate and the burst would read as spreading across the
+ * blade instead of along it, so this stays a fraction.
+ *
+ * The name damps the perpendicular; it does not weight the forward term, which
+ * is always 1. An earlier draft called this `forwardBias`, which described the
+ * opposite of what it does.
+ * UNMEASURED STARTING VALUE.
+ */
+export const crossSpread = 0.45;
+
+/**
+ * Rotation applied to the biased direction, in radians, per spark slot. The
+ * burst fans around the cut rather than lining up with it, so it reads as a
+ * scatter instead of a line. UNMEASURED STARTING VALUE.
+ */
+export const sparkSpreadAngles: readonly number[] = [-0.7, 0.45];
+
+/**
+ * Fraction of `sparkSpeedPerMs` used along the blade. Across the blade the
+ * burst keeps full length, so it stays short where the fruit was cut and long
+ * across it. At 1 the cut has no visible effect on the burst.
+ * UNMEASURED STARTING VALUE.
+ */
+export const sparkSquashAlong = 0.62;
+
+/**
+ * Cut used when a hit carries a zero-length or non-finite `slashDirection`.
+ * Offsets must stay finite because they become entity positions, so the burst
+ * falls back to a fixed axis rather than propagating `NaN`.
+ */
+export const sparkFallbackSlashDirection = { x: 1, y: 0 } as const;
 
 /** Gameplay-space radius of one trail bead. Not a collider. */
 export const trailMarkerRadius = 0.01;

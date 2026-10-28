@@ -1,6 +1,6 @@
 import type { FruitState, GameEvent, PointerState } from '@camera-slice/contracts';
 import type { GameDebugCounters } from '@camera-slice/game-core';
-import { createCameraCapture } from '@camera-slice/input-camera';
+import { DEBUG_HIDDEN_STYLE, createCameraCapture } from '@camera-slice/input-camera';
 import type { CameraCapture } from '@camera-slice/input-camera';
 import { createMinimalMouseScene, fruitPoolSize, hitFeedbackPoolSize } from '@camera-slice/renderer-playcanvas';
 import type { SceneFrame, SceneUpdateRecord } from '@camera-slice/renderer-playcanvas';
@@ -34,6 +34,8 @@ const pointer: PointerState = {
   speed: 0.02,
   confidence: 1,
   trackingState: 'tracked',
+  tipVisibility: null,
+  handScaleM: null,
   continuous: true,
   slashActive: true,
 };
@@ -413,17 +415,22 @@ function isGameCanvas(element: Element | null, game: HTMLCanvasElement): boolean
 }
 
 function previewFrameHidden(video: HTMLVideoElement | null): boolean {
-  return video !== null && video.hidden && video.style.cssText === '' && video.getAttribute('aria-hidden') === 'true';
-}
-
-function previewFrameShown(video: HTMLVideoElement | null): boolean {
   return (
     video !== null &&
-    !video.hidden &&
-    video.getAttribute('aria-hidden') === 'false' &&
-    video.style.cssText.includes('160px') &&
-    video.style.cssText.includes('120px')
+    video.hidden &&
+    video.style.cssText === DEBUG_HIDDEN_STYLE &&
+    video.getAttribute('aria-hidden') === 'true'
   );
+}
+
+/**
+ * Under ADR-018, `setDebugPreview(true)` is inert and the `<video>` element
+ * remains unconditionally hidden (`DEBUG_HIDDEN_STYLE`) so no camera imagery
+ * is displayed in the development path. The second half of the measurement
+ * verifies that toggling `setDebugPreview(true)` still keeps the video hidden.
+ */
+function previewFrameShown(video: HTMLVideoElement | null): boolean {
+  return previewFrameHidden(video);
 }
 
 function publish(input: {

@@ -365,7 +365,7 @@ async function main() {
         graphicsRenderer: result.graphics.renderer,
         graphicsVendor: result.graphics.vendor,
         scenario:
-          'Current scene pool. Eight active fruit, then eight prepared fruit-sliced events and their split pairs. The page alternates those two presentations. Debug canvas on. The camera preview element is hidden for the first half of the measured frames and shown (160×120 debug flag) for the second half. The live feed stays hidden until that flag. The video is a DOM element, not a game texture. The renderer does not decide the slices.',
+          'Current scene pool. Eight active fruit, then eight prepared fruit-sliced events and their split pairs. The page alternates those two presentations. Debug canvas on. The camera element is checked with setDebugPreview(false) for the first half of the measured frames and setDebugPreview(true) for the second half, and stays hidden (display:none per ADR-018) across both halves. The video is a DOM element, not a game texture. The renderer does not decide the slices.',
         debugStartedOff: result.debugStartedOff,
         previewDefaultHidden: result.previewDefaultHidden,
         previewHiddenFrames: result.previewHiddenFrames,

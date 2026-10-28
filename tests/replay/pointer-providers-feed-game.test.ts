@@ -23,9 +23,14 @@ function simulation(): GameSimulation {
     config: {
       tracking: {
         minConfidence: 0.5,
+        enterConfidence: 0.85,
+        remainConfidence: 0.7,
         temporaryLossMs: 150,
         maxContinuousGapMs: 100,
         mirrorX: false,
+        // Identity inset, and inert here. game-core never reads this field, so
+        // it only needs to satisfy `TrackingConfig`.
+        activeRange: { top: 0, right: 0, bottom: 0, left: 0 },
       },
       pointerFilter: {},
       slash: { minSpeed: 0.001, pointerRadius: 0 },

@@ -12,8 +12,10 @@ import { createFreshPointerGate, createMinimalMouseScene } from '@camera-slice/r
 import type { FreshPointerGate, MinimalMouseScene, SceneFrame } from '@camera-slice/renderer-playcanvas';
 import { VisionAdapterError, createIndexTipWorkerClient, visionErrorMessage } from '@camera-slice/vision-mediapipe';
 import type { IndexTipVision } from '@camera-slice/vision-mediapipe';
-import { mountCameraPreview } from './camera-preview';
+import { createCameraPreviewWrapper, mountCameraPreview } from './camera-preview';
 import type { CameraPreviewControl } from './camera-preview';
+import { mountPreviewAnnotation } from './preview-canvas';
+import type { PreviewAnnotationCanvas } from './preview-canvas';
 import {
   beginCameraStart,
   markCameraLive,
@@ -30,7 +32,7 @@ import {
   downloadDebugSessionReport,
   readDebugClientEnvironment,
 } from './debug-session';
-import type { DebugClientEnvironment, DebugInputMode, DebugSessionRecorder } from './debug-session';
+import type { DebugClientEnvironment, DebugInputMode, DebugRecordedConfig, DebugSessionRecorder } from './debug-session';
 import { advancePlayableFrame } from './playable-frame';
 import { cameraChoiceLabel, mouseChoiceLabel, resultsSummary } from './shell-flow';
 import type { ShellPhase } from './shell-flow';
@@ -40,6 +42,15 @@ const browserClock: GameClock = {
     return performance.now();
   },
 };
+
+/**
+ * Granted capture size, sampled from the live video element the camera
+ * provider hands to `analyze`. `getUserMedia` treats the width and height as
+ * ideal, so the browser may silently grant less than the constraint asked for.
+ * Recording the granted size is the only way that shows up in a session.
+ * Null before the first frame and for mouse rounds, which have no capture.
+ */
+let grantedCaptureSize: { width: number | null; height: number | null } | null = null;
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game');
 const menu = document.querySelector<HTMLElement>('#menu');
@@ -135,15 +146,39 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     let camera: CameraPointerProvider | null = null;
     let vision: IndexTipVision | null = null;
     const selection: CameraPointerSelection = { useCamera: false };
+
+    // The camera package appends its `<video>` to the parent it is given, so the
+    // wrapper is that parent and the annotation canvas is positioned over it.
+    // The annotation is a read-only projection of `PointerState`: it never
+    // mutates game state, steps the game, or emits events.
+    let previewWrapper: HTMLElement | null = null;
+    let annotation: PreviewAnnotationCanvas | null = null;
     const cameraPreview: CameraPreviewControl | null = import.meta.env.DEV
       ? mountCameraPreview(document.body, (enabled) => {
           camera?.setDebugPreview(enabled);
+          annotation?.setEnabled(enabled);
         })
       : null;
+    if (import.meta.env.DEV) {
+      const created = createCameraPreviewWrapper();
+      previewWrapper = created.wrapper;
+      annotation = mountPreviewAnnotation({
+        createCanvas: () => created.canvas,
+        activeRange: defaultGameConfig.tracking.activeRange,
+        mirrorX: defaultGameConfig.tracking.mirrorX,
+        // The hand's landmarks, for the wireframe. Debug only, per ADR-018:
+        // these are never read by the pointer, collision, or confidence, and
+        // they are not recorded in the session.
+        landmarks: () => camera?.latestLandmarks() ?? null,
+      });
+      document.body.append(previewWrapper);
+    }
+
     const debug: DebugPanel | null = import.meta.env.DEV
       ? mountDevelopmentDebug(document.body, {
           onVisibleChange(visible: boolean): void {
             cameraPreview?.setVisible(visible);
+            annotation?.setDebugVisible(visible);
             if (!recorder) {
               return;
             }
@@ -190,6 +225,8 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         score: session.score(),
         spawnApexes: session.spawnApexes(),
         spawnApexAggregates: session.spawnApexAggregates(),
+        capture: readCaptureSize(),
+        config: recordedConfig(),
       });
       if (report) {
         downloadDebugSessionReport(report, browserDebugDownloadEnv());
@@ -206,6 +243,8 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         void camera?.stop();
         void vision?.stop();
         camera = null;
+        // A later round must not report the previous session's capture size.
+        grantedCaptureSize = null;
         vision = null;
         nodes.startCamera.textContent = cameraChoiceLabel;
       }
@@ -267,7 +306,15 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
           pointer: latest,
           activeFruitCount: countActiveFruit(session.fruits()),
           inputMode: selection.useCamera ? 'camera' : 'mouse',
+          ...(latest ? { confidence: latest.confidence } : {}),
+          ...(latest?.tipVisibility != null ? { tipVisibility: latest.tipVisibility } : {}),
+          ...(latest?.handScaleM != null ? { handScaleM: latest.handScaleM } : {}),
         });
+        // The same `events` the renderer presents this frame. game-core splices
+        // its pending queue, so a slice appears on exactly one frame; the
+        // recorder also dedupes by fruit id so a redelivered frame cannot
+        // double-count one speed into the distribution.
+        recorder.noteSliceEvents(advanced.frame.events);
         if (selection.useCamera && camera) {
           const counts = camera.frameCounts();
           recorder.noteVision({
@@ -294,6 +341,11 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
             : null,
           quality: selection.useCamera && camera ? camera.inputQuality() : provider.inputQuality(),
         });
+        // Repainted here rather than in its own loop, so the annotation costs
+        // at most one draw per debug frame and never draws at all when the
+        // debug control is off. It reads the same `PointerState` the game just
+        // advanced on, in the same frame, and never mutates it.
+        annotation?.paint(latest);
       }
       return advanced.frame;
     });
@@ -319,12 +371,18 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
           beginRound('camera');
         },
         () => {
+          // Every release path funnels here, including a mid-round stream end.
+          // Without this, a dead session's capture size would ride along on the
+          // report it is no longer producing frames for, and the next camera
+          // round would inherit it until its first analyzed frame.
+          grantedCaptureSize = null;
           if (phase === 'playing') {
             floatCameraRetry();
             return;
           }
           nodes.startMouse.disabled = false;
         },
+        previewWrapper,
       ).finally(() => {
         if (phase !== 'playing') {
           nodes.startMouse.disabled = false;
@@ -356,6 +414,49 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     void provider.stop();
     showStartError(error);
   }
+}
+
+/**
+ * Remember the size the browser actually granted. Zero means the element has no
+ * decoded frame yet, which is unmeasured rather than a zero-pixel capture.
+ */
+function noteGrantedCaptureSize(video: HTMLVideoElement): void {
+  const { videoWidth: width, videoHeight: height } = video;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return;
+  }
+  grantedCaptureSize = { width, height };
+}
+
+/** Last granted capture size, or null when no camera frame has been analyzed. */
+function readCaptureSize(): { width: number | null; height: number | null } {
+  const granted = grantedCaptureSize;
+  if (!granted) {
+    return { width: null, height: null };
+  }
+  // A fresh object, so a caller cannot reach back into module state. The
+  // config snapshot is copied for the same reason.
+  return { width: granted.width, height: granted.height };
+}
+
+/**
+ * Tunables this round ran under, snapshotted with the recording.
+ *
+ * A downloaded session is what later threshold work reads, so it has to name
+ * the insets this build actually applied. The absent-config snapshot in
+ * `debug-session.ts` still covers the case where no config was recorded at
+ * all, and still serializes as `null` rather than as a fake `0`.
+ */
+function recordedConfig(): DebugRecordedConfig {
+  return {
+    activeRange: { ...defaultGameConfig.tracking.activeRange },
+    enterConfidence: defaultGameConfig.tracking.enterConfidence,
+    remainConfidence: defaultGameConfig.tracking.remainConfidence,
+    minConfidence: defaultGameConfig.tracking.minConfidence,
+    temporaryLossMs: defaultGameConfig.tracking.temporaryLossMs,
+    maxContinuousGapMs: defaultGameConfig.tracking.maxContinuousGapMs,
+    mirrorX: defaultGameConfig.tracking.mirrorX,
+  };
 }
 
 function currentEnvironment(): DebugClientEnvironment {
@@ -427,6 +528,12 @@ async function enableCamera(
   debugPreview: boolean,
   onReady: (camera: CameraPointerProvider, vision: IndexTipVision) => void,
   onReleased: () => void,
+  /**
+   * Where the camera `<video>` is attached. The debug preview wrapper, so the
+   * video lands inside the box the annotation canvas is positioned over. Null
+   * keeps the package default, which attaches to the document body.
+   */
+  previewParent?: HTMLElement | null,
 ): Promise<void> {
   beginCameraStart(controls.button, controls.status);
   const vision = createIndexTipWorkerClient({
@@ -437,8 +544,16 @@ async function enableCamera(
     tracking: defaultGameConfig.tracking,
     minSpeed: defaultGameConfig.slash.minSpeed,
     debugPreview,
+    // Only supply the parent in dev. In production there is no wrapper, and
+    // passing null would be a change of behaviour rather than a default.
+    ...(previewParent ? { parent: previewParent } : {}),
     prepare: () => vision.start(),
-    analyze: (video, sourceTimestampMs) => vision.analyze(video, sourceTimestampMs),
+    analyze: (video, sourceTimestampMs) => {
+      // The provider already passes the live element, so the granted size is
+      // readable here without widening any package's public surface.
+      noteGrantedCaptureSize(video);
+      return vision.analyze(video, sourceTimestampMs);
+    },
     onError: (error) => {
       if (error.code === 'stream-ended') {
         streamEnded = true;

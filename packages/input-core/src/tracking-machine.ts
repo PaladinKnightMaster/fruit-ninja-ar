@@ -5,7 +5,16 @@ import type { TrackingState } from '@camera-slice/contracts';
  * Confidence is the observation score in [0, 1].
  */
 export interface TrackingMachineConfig {
+  /**
+   * Fallback floor. Used whenever `enterConfidence` or `remainConfidence` is
+   * non-finite, so a partially filled config keeps the single-threshold
+   * behaviour rather than gating out every observation.
+   */
   minConfidence: number;
+  /** Floor to acquire `tracked`. Falls back to `minConfidence` if non-finite. */
+  enterConfidence: number;
+  /** Floor to stay `tracked`. Falls back to `minConfidence` if non-finite. */
+  remainConfidence: number;
   /** Time in `temporarily-lost` before the machine enters `lost`. */
   temporaryLossMs: number;
 }
@@ -88,12 +97,19 @@ export function createTrackingStateMachine(config: TrackingMachineConfig): Track
       lossStartedAtMs = null;
     },
     push(sample: TrackingSample): TrackingDecision {
+      // Two floors, not one: a stricter bar to acquire tracking than to keep it.
+      // The gate is picked by current state, and whichever one is picked falls
+      // back to `minConfidence` if that value is non-finite, rather than
+      // comparing confidence against NaN and gating out every sample.
+      const configured =
+        state === 'tracked' ? config.remainConfidence : config.enterConfidence;
+      const floor = Number.isFinite(configured) ? configured : config.minConfidence;
       const usable =
         sample.handPresent &&
         sample.tipFinite &&
         Number.isFinite(sample.confidence) &&
-        Number.isFinite(config.minConfidence) &&
-        sample.confidence >= config.minConfidence &&
+        Number.isFinite(floor) &&
+        sample.confidence >= floor &&
         Number.isFinite(sample.sourceTimestampMs);
       if (!usable) {
         return invalid(sample);

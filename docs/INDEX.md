@@ -49,6 +49,8 @@ Generated baseline: 2026-09-24
 - [ADR-014: Make Input Record/Replay a First-Class Engineering Capability](03-adrs/014-record-replay-input.md)
 - [ADR-015: Do Not Use YOLO or General Object Detection in MVP](03-adrs/015-no-yolo-mvp.md)
 - [ADR-016: Use Authored Slice States Instead of Runtime Mesh Cutting](03-adrs/016-no-runtime-mesh-cutting.md)
+- [ADR-017: Derive Tracking Quality From Landmarks Instead of Handedness](03-adrs/017-derived-tracking-quality-signal.md)
+- [ADR-018: Show a Landmark Wireframe in the Debug Preview Instead of Camera Video](03-adrs/018-debug-preview-landmark-wireframe.md)
 
 ## 04-engineering
 

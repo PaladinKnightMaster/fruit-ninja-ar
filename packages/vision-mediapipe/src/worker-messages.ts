@@ -1,5 +1,6 @@
-import type { VisionObservation } from '@camera-slice/contracts';
+import type { NormalizedImageVec2, VisionObservation } from '@camera-slice/contracts';
 import { VisionAdapterError } from './errors';
+import { HAND_LANDMARK_COUNT } from './observation';
 
 export type VisionWorkerRequest =
   | {
@@ -130,7 +131,53 @@ function readObservation(value: unknown): VisionObservation | null {
       observation.indexTip = { x: tip.x, y: tip.y };
     }
   }
+  if (
+    'tipVisibility' in value &&
+    typeof value.tipVisibility === 'number' &&
+    Number.isFinite(value.tipVisibility)
+  ) {
+    observation.tipVisibility = value.tipVisibility;
+  }
+  if ('handScaleM' in value && typeof value.handScaleM === 'number' && Number.isFinite(value.handScaleM)) {
+    observation.handScaleM = value.handScaleM;
+  }
+  if ('landmarks' in value && Array.isArray(value.landmarks)) {
+    const landmarks = readLandmarks(value.landmarks);
+    if (landmarks) {
+      observation.landmarks = landmarks;
+    }
+  }
   return observation;
+}
+
+/**
+ * Validate and copy a 21-point image-space landmark array from a worker payload.
+ *
+ * All-or-nothing, matching `observationFromHandResult`: if the array is not
+ * exactly `HAND_LANDMARK_COUNT` points or any coordinate is non-finite, omit
+ * `landmarks` rather than returning a truncated or padded hand.
+ */
+function readLandmarks(entries: unknown[]): NormalizedImageVec2[] | null {
+  if (entries.length !== HAND_LANDMARK_COUNT) {
+    return null;
+  }
+  const points: NormalizedImageVec2[] = [];
+  for (const entry of entries) {
+    if (
+      typeof entry !== 'object' ||
+      entry === null ||
+      !('x' in entry) ||
+      !('y' in entry) ||
+      typeof entry.x !== 'number' ||
+      typeof entry.y !== 'number' ||
+      !Number.isFinite(entry.x) ||
+      !Number.isFinite(entry.y)
+    ) {
+      return null;
+    }
+    points.push({ x: entry.x, y: entry.y });
+  }
+  return points;
 }
 
 function isBitmap(value: unknown): value is ImageBitmap {

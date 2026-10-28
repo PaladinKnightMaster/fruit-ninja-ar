@@ -20,6 +20,11 @@ import type { TrackingState } from './tracking';
  *
  * `slashActive` is true only when this sample may slice. It is false as soon
  * as tracking leaves `tracked`.
+ *
+ * `tipVisibility` and `handScaleM` are measured tracking diagnostics. They are
+ * `null` when the producer never measured them, which is a different claim from
+ * a measured `0`. Mouse and replay pointers are always `null` here because
+ * neither source reports hand diagnostics.
  */
 export interface PointerState {
   sourceTimestampMs: number;
@@ -33,6 +38,11 @@ export interface PointerState {
 
   confidence: number;
   trackingState: TrackingState;
+
+  /** MediaPipe index-tip visibility for this sample. Null when unmeasured. */
+  tipVisibility: number | null;
+  /** Wrist to middle-MCP span in metres for this sample. Null when unmeasured. */
+  handScaleM: number | null;
 
   continuous: boolean;
   slashActive: boolean;

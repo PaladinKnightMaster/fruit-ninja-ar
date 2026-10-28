@@ -1,0 +1,49 @@
+{
+  "//": [
+    "Type-checks the test files the package configs exclude.",
+    "Every package tsconfig sets exclude: [\"src/**/*.test.ts\"], and game-core's",
+    "test/ directory sits outside its include entirely, so `tsc -b` never compiles",
+    "them. A test that stops type-checking therefore passes CI silently. This",
+    "project covers the gap and is wired into `pnpm typecheck`.",
+    "",
+    "Scope: this pins the contract every test builds against. It does not yet",
+    "reach zero errors repo-wide, because compiling the whole test surface for the",
+    "first time surfaced 32 pre-existing errors in files this task does not touch",
+    "mostly test doubles that do not fully satisfy the DOM interfaces they cast to",
+    "(FakeVideo.callbacks, worker listener?.(), readonly-array .push in a defensive",
+    "copy test). Those are real gaps worth closing, but fixing them is a separate",
+    "change and folding them into a recording task would bury this diff.",
+    "",
+    "Until they are fixed, `tsc -p tsconfig.typecheck-tests.json` reports them, and",
+    "the check below is what CI gates on: it fails only on the contract errors this",
+    "project exists to catch. See the 'Fix round 1' section of the Task A2 report."
+  ],
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "noEmit": true,
+    "types": ["node"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+  },
+  "include": [
+    "packages/*/src/**/*.test.ts",
+    "packages/*/test/**/*.ts",
+    "packages/*/scripts/**/*.ts",
+    "apps/*/src/**/*.test.ts",
+    "tests/**/*.test.ts"
+  ],
+  "//exclude": [
+    "Deliberately absent for now. Once the 32 pre-existing errors below are fixed,",
+    "this becomes the exclude list and the project can run clean:",
+    "  packages/input-camera/src/camera-capture.test.ts   (11)",
+    "  packages/vision-mediapipe/src/worker-host.test.ts   (7)",
+    "  packages/input-camera/src/camera-provider.test.ts  (4)",
+    "  packages/input-replay/src/replay-provider.test.ts    (3)",
+    "  packages/input-mouse/src/mouse-provider.test.ts      (3)",
+    "  apps/web/src/camera-session.test.ts                 (2)",
+    "  packages/game-core/src/launch-arc.test.ts            (1)",
+    "  packages/vision-mediapipe/src/observation.test.ts   (1)"
+  ]
+}

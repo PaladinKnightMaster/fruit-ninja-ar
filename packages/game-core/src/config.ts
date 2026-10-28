@@ -42,13 +42,69 @@ export interface SimulationConfig {
   fruit: FruitMotionConfig;
 }
 
+/**
+ * Confidence floor for acquiring `tracked`, from the measured distribution in
+ * `docs/05-delivery/07-tracking-measurements.md`. While tracked, confidence is
+ * `0.8101` at p1, so `0.85` sits just above the floor of the present-hand
+ * distribution.
+ */
+const DEFAULT_ENTER_CONFIDENCE = 0.85;
+
+/**
+ * Confidence floor for staying `tracked`. Below the present-hand p1 of `0.8101`
+ * and above the `0` that an absent hand reports.
+ *
+ * These two floors are the widest defensible band the measurement supports, and
+ * the band is thin: no observed row has a confidence between `0` and `0.8101`.
+ * Hysteresis removes the possibility that one noisy frame drops an established
+ * hand. The measurement does not support a claim that it removes many tracking
+ * transitions — the failures are absent observations that already report `0`.
+ */
+const DEFAULT_REMAIN_CONFIDENCE = 0.7;
+
+/**
+ * Inset of the camera frame that maps onto the play area, from
+ * `docs/05-delivery/07-tracking-measurements.md`.
+ *
+ * The bottom inset is the load-bearing one. Tracking loss below `y = 1.0` is
+ * 72.5% of rows, against 8.0-14.5% in the bands above it, and doubling the
+ * capture resolution moved that number the wrong way, so the region reads as
+ * outside the model's usable field rather than under-sampled.
+ *
+ * `0.26` is measured, not estimated. A post-inset capture mapped gameplay y
+ * back to the frame and found loss is 0.0% across frame y 0.06-0.60, 7.0% out
+ * to y 0.744, then 79.0% immediately above that. The usable frame region is
+ * therefore y 0.06-0.744, and with `top: 0.06` the playable span is about
+ * `0.68`. An earlier `0.22` put the play-area bottom at frame y 0.78, just past
+ * the edge, which moved the dead zone inside the play area rather than away
+ * from it: the y 0.95-1.00 band lost 79% of its rows.
+ *
+ * Sizing from an average over a wide band is what produced that error. Loss is
+ * not uniform inside a band, so a band average hid the region that mattered.
+ * Re-measure after any change here, and sample in narrower bins.
+ *
+ * The top inset stays small because that band regressed to 8.0% when the
+ * resolution doubled. The lateral insets are a symmetry default, not a
+ * measured one: no lateral measurement implicates those edges, and inventing a
+ * justification for them would be a claim no capture supports.
+ */
+const DEFAULT_ACTIVE_RANGE = {
+  top: 0.06,
+  right: 0.08,
+  bottom: 0.26,
+  left: 0.08,
+} as const;
+
 /** Baseline slash and tracking tunables. Game-core reads `slash` only. */
 export const defaultGameConfig: GameConfig = {
   tracking: {
     minConfidence: 0.5,
+    enterConfidence: DEFAULT_ENTER_CONFIDENCE,
+    remainConfidence: DEFAULT_REMAIN_CONFIDENCE,
     temporaryLossMs: 150,
     maxContinuousGapMs: 100,
     mirrorX: true,
+    activeRange: DEFAULT_ACTIVE_RANGE,
   },
   pointerFilter: {},
   slash: {

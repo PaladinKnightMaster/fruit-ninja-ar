@@ -139,6 +139,9 @@ describe('@camera-slice/input-replay', () => {
       speed: 0,
       confidence: 0.98,
       trackingState: 'tracked',
+      // Replay has no vision source, so the hand diagnostics are unmeasured.
+      tipVisibility: null,
+      handScaleM: null,
       continuous: false,
       slashActive: false,
     });

@@ -104,6 +104,15 @@ function stamped(observation: VisionObservation, sourceTimestampMs: number): Vis
   if (observation.indexTip) {
     next.indexTip = { x: observation.indexTip.x, y: observation.indexTip.y };
   }
+  if (observation.tipVisibility !== undefined) {
+    next.tipVisibility = observation.tipVisibility;
+  }
+  if (observation.handScaleM !== undefined) {
+    next.handScaleM = observation.handScaleM;
+  }
+  if (observation.landmarks) {
+    next.landmarks = observation.landmarks.map((point) => ({ x: point.x, y: point.y }));
+  }
   return next;
 }
 

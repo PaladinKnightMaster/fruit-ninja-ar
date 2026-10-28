@@ -2,11 +2,20 @@ import type { TrackingConfig, VisionObservation } from '@camera-slice/contracts'
 import { describe, expect, it } from 'vitest';
 import { createVisionPointerProcessor } from './vision-pointer';
 
+/**
+ * Identity active range, so the whole image frame maps onto the play area and
+ * these fixtures' expected positions stay readable. The mapping arithmetic
+ * itself is owned by `mirror.test.ts`; this file covers what the processor
+ * does with the result, plus that it actually passes the insets through.
+ */
 const tracking: TrackingConfig = {
   minConfidence: 0.5,
+  enterConfidence: 0.85,
+  remainConfidence: 0.7,
   temporaryLossMs: 150,
   maxContinuousGapMs: 100,
   mirrorX: false,
+  activeRange: { top: 0, right: 0, bottom: 0, left: 0 },
 };
 
 function tip(sourceTimestampMs: number, x: number, y: number): VisionObservation {
@@ -57,6 +66,27 @@ describe('vision pointer processor', () => {
     });
 
     expect(processor.push(tip(0, 0.25, 0.5), 0)?.position).toEqual({ x: 0.75, y: 0.5 });
+  });
+
+  it('applies the configured active range and holds position past its bottom edge', () => {
+    // The processor is where config becomes geometry, so the wire itself is
+    // worth a test: a processor built with a real inset must move the same
+    // landmark, and a hand past that edge must stay tracked at the bottom of
+    // the play area rather than reading as a hand that left the frame.
+    const processor = createVisionPointerProcessor({
+      tracking: { ...tracking, activeRange: { top: 0.1, right: 0.1, bottom: 0.2, left: 0.1 } },
+      minSpeed: 0.001,
+      filter: { alpha: 1 },
+    });
+
+    const mapped = processor.push(tip(0, 0.5, 0.45), 0);
+    expect(mapped?.position).toEqual({ x: 0.5, y: 0.5 });
+
+    const overshot = processor.push(tip(16, 0.5, 1.4), 16);
+    expect(overshot).toMatchObject({
+      trackingState: 'tracked',
+      position: { x: 0.5, y: 1 },
+    });
   });
 
   it('clears slash on the way out and does not connect the way back in', () => {

@@ -3,7 +3,11 @@ export const packageId = '@camera-slice/vision-mediapipe' as const;
 
 export { VisionAdapterError, visionErrorMessage } from './errors';
 export type { VisionErrorCode } from './errors';
-export { INDEX_FINGER_TIP_LANDMARK, observationFromHandResult } from './observation';
+export {
+  HAND_LANDMARK_COUNT,
+  INDEX_FINGER_TIP_LANDMARK,
+  observationFromHandResult,
+} from './observation';
 export {
   HAND_LANDMARKER_MODEL_URL,
   TASKS_VISION_WASM_BASE,

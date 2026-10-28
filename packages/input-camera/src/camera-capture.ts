@@ -1,15 +1,43 @@
 import { CameraAdapterError, cameraErrorFromUnknown } from './errors';
 
 /**
- * Ideal user-facing capture size for the spike. The browser may choose a
- * nearby mode. Inference resolution tuning is a later phase.
+ * Requested capture size. A hand at a comfortable seated distance is small in
+ * frame, so 640x480 left the fingertip only a few pixels across and per-landmark
+ * visibility low.
+ *
+ * 1280x720 is a REQUEST, not a verified setting. Whether the browser grants it,
+ * and what it costs in inference time, is unmeasured until a debug session is
+ * recorded at this size. 960x540 is the intended fallback if measured inference
+ * p95 exceeds its budget.
  */
-const IDEAL_FRAME_WIDTH = 640;
-const IDEAL_FRAME_HEIGHT = 480;
+const IDEAL_FRAME_WIDTH = 1280;
+const IDEAL_FRAME_HEIGHT = 720;
 
-/** Small corner preview. It is not the game background. */
-const DEBUG_PREVIEW_STYLE =
-  'position:fixed;right:12px;bottom:12px;width:160px;height:120px;object-fit:cover;z-index:3;';
+/**
+ * Requested capture size. `ideal` lets the browser choose a nearby mode.
+ *
+ * This must stay `ideal` rather than `exact` or a `min` floor: a request the
+ * browser may decline is what makes a silent downgrade observable. The
+ * recording shell stores the size the browser actually granted, so a refused
+ * request shows up in the session file instead of passing as applied.
+ */
+export function captureVideoConstraints(): MediaTrackConstraints {
+  return {
+    width: { ideal: IDEAL_FRAME_WIDTH },
+    height: { ideal: IDEAL_FRAME_HEIGHT },
+  };
+}
+
+/**
+ * The camera element is never displayed.
+ *
+ * ADR-018 removes the live feed from the development path: debug output gets
+ * pasted into issues and screen recordings, and a preview showing a live feed
+ * captures whatever was behind the developer. The element still streams,
+ * because `detectForVideo` needs frames; it is simply never shown. The debug
+ * panel draws a landmark wireframe instead.
+ */
+export const DEBUG_HIDDEN_STYLE = 'display:none;';
 
 export interface CameraFrame {
   video: HTMLVideoElement;
@@ -35,7 +63,11 @@ export interface CameraCapture {
   /** Start `requestVideoFrameCallback` after `open`. Does not open the camera. */
   watch(): void;
   stop(): Promise<void>;
-  setDebugPreview(enabled: boolean): void;
+  /**
+   * Deprecated and inert since ADR-018: the camera element is never shown.
+   * The argument is accepted and ignored so existing callers keep working.
+   */
+  setDebugPreview(enabled?: boolean): void;
   frameCounts(): CameraFrameCounts;
   readonly video: HTMLVideoElement | null;
 }
@@ -54,6 +86,10 @@ export interface CameraCaptureOptions {
    * Absent on the game-shell path, which does not read the clock here.
    */
   recordFrame?: (timing: CameraFramePathTiming) => void;
+  /**
+   * Deprecated and inert since ADR-018. The camera element is never displayed,
+   * so this controls nothing. It is retained so existing callers keep working.
+   */
   debugPreview?: boolean;
   mediaDevices?: Pick<MediaDevices, 'getUserMedia'>;
   document?: Document;
@@ -78,7 +114,6 @@ export function createCameraCapture(options: CameraCaptureOptions): CameraCaptur
   let watching = false;
   let stopped = false;
   let acceptEnded = false;
-  let debugPreview = options.debugPreview ?? false;
   let inflight = false;
   let submitted = 0;
   let skipped = 0;
@@ -94,9 +129,13 @@ export function createCameraCapture(options: CameraCaptureOptions): CameraCaptur
   }
 
   function applyPreview(element: HTMLVideoElement): void {
-    element.hidden = !debugPreview;
-    element.setAttribute('aria-hidden', debugPreview ? 'false' : 'true');
-    element.style.cssText = debugPreview ? DEBUG_PREVIEW_STYLE : '';
+    // ADR-018: the camera feed is not displayed anywhere in the development
+    // path. The element still exists and still streams, because inference
+    // needs frames; only the display is removed. The debug panel draws a
+    // landmark wireframe instead, which carries no imagery of the player.
+    element.hidden = true;
+    element.setAttribute('aria-hidden', 'true');
+    element.style.cssText = DEBUG_HIDDEN_STYLE;
   }
 
   function mediaDevices(): Pick<MediaDevices, 'getUserMedia'> {
@@ -283,8 +322,13 @@ export function createCameraCapture(options: CameraCaptureOptions): CameraCaptur
     frameCounts(): CameraFrameCounts {
       return { submitted, skipped, maxInFlight, inFlight: inflight };
     },
-    setDebugPreview(enabled: boolean): void {
-      debugPreview = enabled;
+    setDebugPreview(enabled?: boolean): void {
+      // Deprecated and inert. ADR-018 removed the camera display entirely, so
+      // there is nothing left for this to show or hide. The argument is
+      // accepted and ignored so existing callers keep working, and this
+      // deliberately does NOT control anything. The debug panel has its own
+      // separate control.
+      void enabled;
       if (video) {
         applyPreview(video);
       }
@@ -307,8 +351,7 @@ export function createCameraCapture(options: CameraCaptureOptions): CameraCaptur
           audio: false,
           video: {
             facingMode: { ideal: 'user' },
-            width: { ideal: IDEAL_FRAME_WIDTH },
-            height: { ideal: IDEAL_FRAME_HEIGHT },
+            ...captureVideoConstraints(),
           },
         });
       } catch (error) {

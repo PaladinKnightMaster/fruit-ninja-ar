@@ -105,9 +105,17 @@ export const sprintReplaySession: SprintReplaySession = {
   game: {
     tracking: {
       minConfidence: 0.5,
+      enterConfidence: 0.85,
+      remainConfidence: 0.7,
       temporaryLossMs: 150,
       maxContinuousGapMs: 100,
       mirrorX: false,
+      // Identity inset, and inert here. The replay path emits gameplay-space
+      // samples and never runs the image -> gameplay transform, so no inset
+      // value would change this fixture's output. It is identity only so the
+      // literal satisfies `TrackingConfig`; do not read this as a reason to
+      // keep it, and do not change it expecting a difference in the results.
+      activeRange: { top: 0, right: 0, bottom: 0, left: 0 },
     },
     pointerFilter: {},
     slash: {

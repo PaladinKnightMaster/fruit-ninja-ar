@@ -10,8 +10,35 @@ import type { NormalizedImageVec2 } from './coordinates';
 export interface VisionObservation {
   sourceTimestampMs: number;
   handPresent: boolean;
-  /** Detection confidence in [0, 1]. Zero when no hand is present. */
+  /**
+   * Derived tracking quality in [0, 1]. This is a heuristic score, not a
+   * probability, and not a detection confidence. See ADR-017.
+   */
   confidence: number;
   /** Index fingertip in normalized image coordinates. Absent when no tip is usable. */
   indexTip?: NormalizedImageVec2;
+  /**
+   * MediaPipe per-landmark visibility for the index tip, in [0, 1].
+   * Absent when the payload omits it. Absent means unmeasured, not zero.
+   */
+  tipVisibility?: number;
+  /**
+   * Wrist to middle-finger MCP span in metres, from `worldLandmarks`.
+   * Absent when world landmarks are missing or the span is not finite.
+   */
+  handScaleM?: number;
+  /**
+   * The hand's landmarks in normalized IMAGE coordinates: already mirrored by
+   * the camera, and NOT subject to the active-range inset. Applying either
+   * would misplace every landmark.
+   *
+   * Authorised by ADR-018 for the debug preview wireframe and nothing else.
+   * This is not part of the pointer contract, `input-core` must not read it,
+   * and it must never reach game-core or the renderer.
+   *
+   * Absent means not measured. A caller must draw nothing rather than
+   * interpolate, pad, or draw a partial hand: a fabricated pose is a
+   * measurement the system does not have.
+   */
+  landmarks?: readonly NormalizedImageVec2[];
 }

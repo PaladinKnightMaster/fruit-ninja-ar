@@ -61,7 +61,6 @@ import {
   sparkMarkerRadius,
   sparkPlaneZ,
   sparkSlotNames,
-  sparkSpeedPerMs,
   sparksPerHit,
   targetPlaneZ,
   trailColor,
@@ -508,7 +507,7 @@ function placeSparks(
       hide(entity);
       continue;
     }
-    const offset = sparkOffset(index, ageMs, sparkSpeedPerMs);
+    const offset = sparkOffset(visual, index, ageMs);
     if (!offset) {
       hide(entity);
       continue;

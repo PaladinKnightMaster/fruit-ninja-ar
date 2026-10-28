@@ -7,6 +7,7 @@ const config = defaultPointerDeriveConfig;
 function observation(
   partial: Partial<NormalizedPointerObservation> &
     Pick<NormalizedPointerObservation, 'sourceTimestampMs' | 'position'>,
+  diagnostics: Partial<NormalizedPointerObservation> = {},
 ): NormalizedPointerObservation {
   return {
     sourceTimestampMs: partial.sourceTimestampMs,
@@ -14,6 +15,8 @@ function observation(
     confidence: partial.confidence ?? 1,
     trackingState: partial.trackingState ?? 'tracked',
     ...(partial.forceDiscontinuous === true ? { forceDiscontinuous: true } : {}),
+    ...(diagnostics.tipVisibility !== undefined ? { tipVisibility: diagnostics.tipVisibility } : {}),
+    ...(diagnostics.handScaleM !== undefined ? { handScaleM: diagnostics.handScaleM } : {}),
   };
 }
 
@@ -35,6 +38,8 @@ describe('derivePointerState', () => {
       speed: 0,
       confidence: 1,
       trackingState: 'tracked',
+      tipVisibility: null,
+      handScaleM: null,
       continuous: false,
       slashActive: false,
     });
@@ -223,5 +228,44 @@ describe('derivePointerState', () => {
         0,
       ),
     ).toBeNull();
+  });
+
+  it('carries measured tip visibility and hand scale through to the pointer', () => {
+    const state = derivePointerState(
+      null,
+      observation({ sourceTimestampMs: 0, position: { x: 0.2, y: 0.5 } }, { tipVisibility: 0.71, handScaleM: 0.083 }),
+      config,
+      5,
+    );
+
+    expect(state?.tipVisibility).toBe(0.71);
+    expect(state?.handScaleM).toBe(0.083);
+  });
+
+  it('records unmeasured diagnostics as null rather than zero', () => {
+    const state = derivePointerState(
+      null,
+      observation({ sourceTimestampMs: 0, position: { x: 0.2, y: 0.5 } }),
+      config,
+      5,
+    );
+
+    expect(state?.tipVisibility).toBeNull();
+    expect(state?.handScaleM).toBeNull();
+  });
+
+  it('does not let a non-finite diagnostic reach the pointer', () => {
+    const state = derivePointerState(
+      null,
+      observation(
+        { sourceTimestampMs: 0, position: { x: 0.2, y: 0.5 } },
+        { tipVisibility: Number.NaN, handScaleM: Number.POSITIVE_INFINITY },
+      ),
+      config,
+      5,
+    );
+
+    expect(state?.tipVisibility).toBeNull();
+    expect(state?.handScaleM).toBeNull();
   });
 });

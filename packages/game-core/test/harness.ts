@@ -12,9 +12,14 @@ export function gameplayConfig(
   return {
     tracking: {
       minConfidence: 0.5,
+      enterConfidence: 0.85,
+      remainConfidence: 0.7,
       temporaryLossMs: 150,
       maxContinuousGapMs: 100,
       mirrorX: false,
+      // Identity inset, and inert here. game-core never reads this field, so
+      // it only needs to satisfy `TrackingConfig`.
+      activeRange: { top: 0, right: 0, bottom: 0, left: 0 },
     },
     pointerFilter: {},
     slash: {
@@ -87,6 +92,10 @@ export function sample(
     speed,
     confidence: partial.confidence ?? 1,
     trackingState: partial.trackingState ?? 'tracked',
+    // These fixtures have no vision source, so the hand diagnostics are
+    // unmeasured. Null, never a zero, which would read as a real measurement.
+    tipVisibility: partial.tipVisibility ?? null,
+    handScaleM: partial.handScaleM ?? null,
     continuous: partial.continuous ?? true,
     slashActive: partial.slashActive ?? true,
   };

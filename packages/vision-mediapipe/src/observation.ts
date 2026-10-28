@@ -7,6 +7,21 @@ import { VisionAdapterError } from './errors';
  */
 export const INDEX_FINGER_TIP_LANDMARK = 8;
 
+/** MediaPipe hand landmark 0, the wrist. */
+const WRIST_LANDMARK = 0;
+
+/** MediaPipe hand landmark 9, the middle finger MCP joint. */
+const MIDDLE_FINGER_MCP_LANDMARK = 9;
+
+/**
+ * A full MediaPipe hand result carries 21 landmarks.
+ *
+ * This count and the ordering are a fixed MediaPipe convention, not a choice
+ * this project made. The debug wireframe's topology depends on both, so the
+ * count is pinned by a test rather than trusted.
+ */
+export const HAND_LANDMARK_COUNT = 21;
+
 /**
  * Convert one Hand Landmarker result into a vision observation.
  * `sourceTimestampMs` is copied through. This function does not read a clock.
@@ -29,12 +44,51 @@ export function observationFromHandResult(
     return absent(sourceTimestampMs);
   }
   const score = handednessScore(result);
-  return {
+  const observation: VisionObservation = {
     sourceTimestampMs,
     handPresent: true,
     confidence: score ?? 1,
     indexTip,
   };
+  const visibility = tipVisibility(hand);
+  if (visibility !== undefined) {
+    observation.tipVisibility = visibility;
+  }
+  const scale = handScaleM(result);
+  if (scale !== undefined) {
+    observation.handScaleM = scale;
+  }
+  // Debug-only passthrough for the ADR-018 wireframe. Carried in image space,
+  // so nothing here mirrors or insets it. Absent rather than partial, because a
+  // short or non-finite array would draw a pose the tracker never reported.
+  const all = imageLandmarks(hand);
+  if (all) {
+    observation.landmarks = all;
+  }
+  return observation;
+}
+
+/**
+ * The hand's full landmark list in image coordinates, or null when it is not
+ * completely measurable.
+ *
+ * All-or-nothing on purpose. A short array or one non-finite coordinate would
+ * otherwise reach the preview as a hand with a hole in it, which is a pose the
+ * model never reported. Absent means the caller draws nothing and says so.
+ */
+function imageLandmarks(hand: unknown[]): NormalizedImageVec2[] | null {
+  if (hand.length < HAND_LANDMARK_COUNT) {
+    return null;
+  }
+  const points: NormalizedImageVec2[] = [];
+  for (const entry of hand.slice(0, HAND_LANDMARK_COUNT)) {
+    const point = finiteTip(entry);
+    if (!point) {
+      return null;
+    }
+    points.push(point);
+  }
+  return points;
 }
 
 function absent(sourceTimestampMs: number): VisionObservation {
@@ -85,4 +139,77 @@ function handednessScore(result: unknown): number | null {
     return null;
   }
   return score;
+}
+
+/**
+ * MediaPipe per-landmark visibility for the index tip, in [0, 1].
+ * Absent when the payload does not carry it. Absent means unmeasured, not zero.
+ */
+function tipVisibility(hand: unknown[]): number | undefined {
+  const tip = hand[INDEX_FINGER_TIP_LANDMARK];
+  if (typeof tip !== 'object' || tip === null || !('visibility' in tip)) {
+    return undefined;
+  }
+  const value = tip.visibility;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return undefined;
+  }
+  return value;
+}
+
+/**
+ * Wrist to middle-finger MCP span in metres, from `worldLandmarks`.
+ * The span is a scale, not a position, so it is a stable proxy for how close
+ * the hand is to the camera. Absent when it cannot be measured.
+ */
+function handScaleM(result: unknown): number | undefined {
+  const world = readWorldLandmarks(result);
+  if (!world) {
+    return undefined;
+  }
+  const hand = world[0];
+  if (!Array.isArray(hand) || hand.length < HAND_LANDMARK_COUNT) {
+    return undefined;
+  }
+  const wrist = hand[WRIST_LANDMARK];
+  const mcp = hand[MIDDLE_FINGER_MCP_LANDMARK];
+  if (!isFinitePoint(wrist) || !isFinitePoint(mcp)) {
+    return undefined;
+  }
+  const span = Math.hypot(
+    mcp.x - wrist.x,
+    mcp.y - wrist.y,
+    mcp.z - wrist.z,
+  );
+  return Number.isFinite(span) ? span : undefined;
+}
+
+/**
+ * A world landmark with finite `x`, `y`, and `z`.
+ * Deliberately not `Number(...)`: `Number(null)` is 0 and `Number("0.09")` is
+ * 0.09, so a coercive reader would report a measured scale for a malformed
+ * payload instead of reporting it unmeasured.
+ */
+function isFinitePoint(
+  point: unknown,
+): point is { x: number; y: number; z: number } {
+  if (
+    typeof point !== 'object' || point === null ||
+    !('x' in point) || !('y' in point) || !('z' in point)
+  ) {
+    return false;
+  }
+  const { x, y, z } = point as { x: unknown; y: unknown; z: unknown };
+  return (
+    typeof x === 'number' && typeof y === 'number' && typeof z === 'number' &&
+    Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)
+  );
+}
+
+function readWorldLandmarks(result: unknown): unknown[] | null {
+  if (typeof result !== 'object' || result === null || !('worldLandmarks' in result)) {
+    return null;
+  }
+  const world = result.worldLandmarks;
+  return Array.isArray(world) ? world : null;
 }

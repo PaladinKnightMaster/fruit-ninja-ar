@@ -42,7 +42,8 @@ export interface VisionPointerProcessor {
 
 /**
  * The only place a `VisionObservation` becomes `PointerState`.
- * Mirror, the tracking machine, one exponential filter, then timestamp velocity.
+ * Active-range map, mirror, the tracking machine, one exponential filter,
+ * then timestamp velocity.
  */
 export function createVisionPointerProcessor(
   options: VisionPointerProcessorOptions,
@@ -53,11 +54,14 @@ export function createVisionPointerProcessor(
   };
   const machine = createTrackingStateMachine({
     minConfidence: options.tracking.minConfidence,
+    enterConfidence: options.tracking.enterConfidence,
+    remainConfidence: options.tracking.remainConfidence,
     temporaryLossMs: options.tracking.temporaryLossMs,
   });
   const filter = createExponentialPositionFilter(options.filter ?? defaultExponentialFilterConfig);
   const quality = createInputQualityTracker();
   const mirrorX = options.tracking.mirrorX;
+  const activeRange = options.tracking.activeRange;
   let latest: PointerState | null = null;
   let held: NormalizedGameplayVec2 | null = null;
 
@@ -75,7 +79,7 @@ export function createVisionPointerProcessor(
 
   function publish(
     position: NormalizedGameplayVec2,
-    observation: Pick<VisionObservation, 'sourceTimestampMs' | 'confidence'>,
+    observation: Pick<VisionObservation, 'sourceTimestampMs' | 'confidence' | 'tipVisibility' | 'handScaleM'>,
     decision: TrackingDecision,
     processedTimestampMs: number,
   ): PointerState | null {
@@ -85,6 +89,14 @@ export function createVisionPointerProcessor(
       confidence: observation.confidence,
       trackingState: decision.trackingState,
     };
+    // Absent means the vision adapter never measured it. A measured zero is a
+    // real value, so the two must not collapse into the same field.
+    if (observation.tipVisibility !== undefined) {
+      sample.tipVisibility = observation.tipVisibility;
+    }
+    if (observation.handScaleM !== undefined) {
+      sample.handScaleM = observation.handScaleM;
+    }
     if (decision.trackingState !== 'tracked' || decision.reacquired) {
       sample.forceDiscontinuous = true;
     }
@@ -146,7 +158,7 @@ export function createVisionPointerProcessor(
     },
     push(observation: VisionObservation, processedTimestampMs: number): PointerState | null {
       const gameplay = observation.indexTip
-        ? imageLandmarkToNormalizedGameplay(observation.indexTip, { mirrorX })
+        ? imageLandmarkToNormalizedGameplay(observation.indexTip, { mirrorX, activeRange })
         : null;
       const decision = machine.push({
         sourceTimestampMs: observation.sourceTimestampMs,

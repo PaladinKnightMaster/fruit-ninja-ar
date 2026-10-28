@@ -1,4 +1,10 @@
-import type { PointerState, TrackingConfig, TrackingState, VisionObservation } from '@camera-slice/contracts';
+import type {
+  NormalizedImageVec2,
+  PointerState,
+  TrackingConfig,
+  TrackingState,
+  VisionObservation,
+} from '@camera-slice/contracts';
 import { createVisionPointerProcessor } from '@camera-slice/input-core';
 import type { ExponentialFilterConfig, InputQualitySnapshot } from '@camera-slice/input-core';
 import { createCameraCapture } from './camera-capture';
@@ -34,6 +40,14 @@ export interface CameraPointerProvider {
   start(): Promise<void>;
   stop(): Promise<void>;
   getLatest(): PointerState | null;
+  /**
+   * The most recent hand landmarks in normalized image coordinates, or null.
+   *
+   * Debug only, per ADR-018: the caller draws a wireframe from these instead
+   * of displaying the camera feed. Null means unmeasured, never an empty array
+   * standing in for a missing hand.
+   */
+  latestLandmarks(): readonly NormalizedImageVec2[] | null;
   onStateChange(listener: (state: TrackingState) => void): () => void;
   /** Publish one observation without a camera. Null when the provider is stopped. */
   pushObservation(observation: VisionObservation, processedTimestampMs?: number): PointerState | null;
@@ -63,6 +77,14 @@ export function createCameraPointerProvider(
   let debugPreview = options.debugPreview ?? false;
   let lastSourceTimestampMs = 0;
   let requestStop: () => void = () => {};
+  /**
+   * The most recent hand landmarks, for the debug wireframe.
+   *
+   * Debug only, per ADR-018. This is a read-only projection of what the vision
+   * adapter already produced: it is not part of the pointer contract, is never
+   * consumed by `input-core`, and is not written into any recorded session.
+   */
+  let latestLandmarks: readonly NormalizedImageVec2[] | null = null;
 
   function now(): number {
     const value = options.nowMs?.();
@@ -117,6 +139,9 @@ export function createCameraPointerProvider(
         return;
       }
       publish(withFrameTime(observation, frame.sourceTimestampMs), now());
+      // Retained for the debug wireframe only (ADR-018). Not read by the
+      // pointer, the filter, or collision, and never recorded.
+      latestLandmarks = observation.landmarks ?? null;
     } catch (error) {
       if (!started) {
         return;
@@ -213,6 +238,9 @@ export function createCameraPointerProvider(
     getLatest(): PointerState | null {
       return processor.getLatest();
     },
+    latestLandmarks(): readonly NormalizedImageVec2[] | null {
+      return latestLandmarks;
+    },
     onStateChange(listener: (state: TrackingState) => void): () => void {
       listeners.add(listener);
       return () => {
@@ -254,6 +282,20 @@ function withFrameTime(observation: VisionObservation, sourceTimestampMs: number
   };
   if (observation.indexTip) {
     next.indexTip = { x: observation.indexTip.x, y: observation.indexTip.y };
+  }
+  if (observation.tipVisibility !== undefined) {
+    next.tipVisibility = observation.tipVisibility;
+  }
+  if (observation.handScaleM !== undefined) {
+    next.handScaleM = observation.handScaleM;
+  }
+  // ADR-018's debug landmarks. This function rebuilds the observation field by
+  // field, and it has already silently dropped `tipVisibility` once, so the
+  // copy is pinned by a test rather than trusted. Copied by reference, not
+  // cloned: the array is created once in the worker and this is a debug-only
+  // passthrough, so cloning 21 points per frame would buy nothing.
+  if (observation.landmarks) {
+    next.landmarks = observation.landmarks;
   }
   return next;
 }

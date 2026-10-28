@@ -1,4 +1,4 @@
-import type { PointerState, TrackingState } from '@camera-slice/contracts';
+import type { GameEvent, PointerState, TrackingState } from '@camera-slice/contracts';
 import type {
   GameDebugCounters,
   SlashRejectCounts,
@@ -23,10 +23,40 @@ export const debugSpawnApexLimit = 4096;
  * The last bin also holds every larger value. The timeline keeps the raw spike.
  */
 const histogramBinMs = 0.1;
+
+/**
+ * Bin width for slash speed, in normalized gameplay units per millisecond.
+ *
+ * A slash speed is roughly a thousandth of the millisecond-scale values the
+ * duration series holds, so reusing the millisecond bin width would drop every
+ * real sample into bin zero and report a median of `0`. That is the one thing
+ * this summary must never say. With `histogramBinCount` bins this covers
+ * 0 to 0.1 units/ms, and anything faster lands in the final bin.
+ */
+const histogramBinUnitsPerMs = 0.00001;
 const histogramBinCount = 10_000;
 
 /** Gameplay y of the vertical center. +y is down. */
 export const gameplayVerticalCenterY = 0.5;
+
+/**
+ * Vertical bands, in gameplay space (+y down), matching the analysis docs
+ * (`docs/05-delivery/07-tracking-measurements.md`) so an existing per-band table
+ * carries over. Fixed at five, so the aggregate below cannot grow with a round.
+ *
+ * Edge convention, pinned by a test: a band owns `top <= y < bottom`, and the
+ * last band also owns `y === 1.0` so the bottom edge of the play area counts.
+ * A pointer exactly on a shared edge therefore belongs to the higher band and
+ * no row can land in two bands. The other convention would move every
+ * borderline row between neighbours without changing any total.
+ */
+export const debugLossBands = [
+  { top: 0.0, bottom: 0.25 },
+  { top: 0.25, bottom: 0.5 },
+  { top: 0.5, bottom: 0.75 },
+  { top: 0.75, bottom: 0.95 },
+  { top: 0.95, bottom: 1.0 },
+] as const;
 
 const trackingStates = ['searching', 'tracked', 'temporarily-lost', 'lost'] as const;
 
@@ -40,6 +70,19 @@ export interface DebugDurationSummary {
   maxMs: number | null;
 }
 
+/**
+ * Same aggregation as `DebugDurationSummary`, in normalized gameplay units per
+ * millisecond. `slashSpeed` is a rate, not a duration, so it does not borrow
+ * the `Ms` suffix that would misname it as an elapsed time. The percentile
+ * method is the shared one from the duration series.
+ */
+export interface DebugSpeedSummary {
+  count: number;
+  medianUnitsPerMs: number | null;
+  p95UnitsPerMs: number | null;
+  maxUnitsPerMs: number | null;
+}
+
 export interface DebugTimelineSample {
   /** Milliseconds since the round started. */
   tMs: number;
@@ -50,6 +93,12 @@ export interface DebugTimelineSample {
   pointerX: number | null;
   pointerY: number | null;
   activeFruitCount: number;
+  /** Derived tracking quality for this sample. Null when unmeasured. */
+  confidence: number | null;
+  /** MediaPipe index-tip visibility. Null when unmeasured. */
+  tipVisibility: number | null;
+  /** Wrist to middle-MCP span in metres. Null when unmeasured. */
+  handScaleM: number | null;
 }
 
 export interface DebugClientEnvironment {
@@ -62,6 +111,33 @@ export interface DebugClientEnvironment {
   deviceMemoryGb: number | null;
 }
 
+/** Tunables a recorded round ran under. Copied defensively into the report. */
+export interface DebugRecordedConfig {
+  activeRange: { top: number; right: number; bottom: number; left: number };
+  enterConfidence: number;
+  remainConfidence: number;
+  minConfidence: number;
+  temporaryLossMs: number;
+  maxContinuousGapMs: number;
+  mirrorX: boolean;
+}
+
+/**
+ * One vertical band's tracking loss, aggregated as the round ran.
+ *
+ * `sampleCount` counts every recorded sample whose pointer `y` fell in this
+ * band, including rows the timeline ring buffer has already discarded.
+ * `untrackedCount` is the subset whose tracking state was not `tracked`, and
+ * `untrackedRatio` divides the two. A ratio of `0` and a count of `0` are
+ * different claims: `0` means "sampled and tracked", `null` means "no sample
+ * ever landed here".
+ */
+export interface DebugLossBandAggregate {
+  sampleCount: number;
+  untrackedCount: number;
+  untrackedRatio: number | null;
+}
+
 export interface DebugSessionReport {
   schema: 'camera-slice.debug-session.v1';
   legend: {
@@ -69,9 +145,15 @@ export interface DebugSessionReport {
     spawnApexY: string;
     inputAgeMs: string;
     frameMs: string;
+    slashSpeed: string;
+    lossByBand: string;
   };
   device: DebugClientEnvironment;
   viewport: { width: number; height: number; devicePixelRatio: number };
+  /** Actual capture size the browser granted. Null when it is not reachable. */
+  capture: { width: number | null; height: number | null };
+  /** Settings this round ran under, so the report describes itself. */
+  config: DebugRecordedConfig;
   graphicsBackend: string;
   inputMode: DebugInputMode;
   roundDurationMs: number;
@@ -80,6 +162,14 @@ export interface DebugSessionReport {
   frameTime: DebugDurationSummary;
   inferenceTime: DebugDurationSummary;
   inputAge: DebugDurationSummary;
+  /**
+   * Distribution of `slashSpeed` over every `fruit-sliced` event this round.
+   *
+   * This is instrumentation only. Nothing consumes it yet, and the values in a
+   * captured file are the only evidence an intensity-scaling constant could be
+   * set from.
+   */
+  slashSpeed: DebugSpeedSummary;
   framesSubmitted: number;
   framesSkipped: number;
   maxInFlightFrames: number;
@@ -105,6 +195,18 @@ export interface DebugSessionReport {
    * They stay after `spawnApexes()` drops older rows.
    */
   spawnApexAggregates: SpawnApexAggregates;
+  /**
+   * Per-band tracking loss over every sample of the round.
+   *
+   * Aggregated in `noteGameplay`, where every sample passes, rather than from
+   * `timeline`, which is a ring buffer holding only the latest
+   * `timelineCapacity` rows. After a wrap the timeline is a suffix of the
+   * round, so a band figure computed from it is a windowed number that is not
+   * comparable with a whole-round figure from a shorter round.
+   */
+  lossByBand: DebugLossBandAggregate[];
+  /** Samples that recorded no finite `pointerY` and so reached no band. */
+  samplesWithoutPosition: number;
   timelineCapacity: number;
   timelineSamplesDropped: number;
   timeline: DebugTimelineSample[];
@@ -122,6 +224,10 @@ export interface DebugGameplayNote {
   pointer: PointerState | null;
   activeFruitCount: number;
   inputMode: DebugInputMode;
+  /** Derived tracking quality. Absent until the provider forwards it. */
+  confidence?: number;
+  tipVisibility?: number;
+  handScaleM?: number;
 }
 
 export interface DebugVisionNote {
@@ -143,6 +249,10 @@ export interface DebugSessionBuildInput {
   spawnApexes: readonly SpawnApexRecord[];
   /** Whole-round counts. They cover spawns whose rows have left `spawnApexes`. */
   spawnApexAggregates: SpawnApexAggregates;
+  /** Actual capture size the browser granted. Verifies an ideal constraint took effect. */
+  capture?: { width: number | null; height: number | null };
+  /** Settings this round ran under, so the report describes itself. */
+  config?: DebugRecordedConfig;
 }
 
 export interface DebugSessionRecorderOptions {
@@ -157,6 +267,12 @@ export interface DebugSessionRecorder {
   noteGameplay(sample: DebugGameplayNote): void;
   noteRenderMs(frameMs: number): void;
   noteVision(sample: DebugVisionNote): void;
+  /**
+   * Fold this frame's `fruit-sliced` events into the slash-speed summary.
+   * Call once per frame, with the same `events` the frame carries. Other event
+   * types are ignored. A fruit that appears twice counts once.
+   */
+  noteSliceEvents(events: readonly GameEvent[]): void;
   /** Snapshot the recording and stop. A second call returns null. */
   build(input: DebugSessionBuildInput): DebugSessionReport | null;
 }
@@ -172,8 +288,121 @@ interface DurationSeries {
   summary(): DebugDurationSummary;
 }
 
+/**
+ * The one bounded aggregation used by every series in this file.
+ *
+ * `keys` names the summary fields, so the shared `count` / median / p95 / max
+ * shape and the shared percentile method stay identical across the duration and
+ * rate summaries instead of being written twice. `binWidth` is the histogram
+ * resolution for values past the exact sample limit.
+ */
+interface SampleSeries<T> {
+  record(value: number): void;
+  summary(): T;
+}
+
+/** Field names for the three measured percentiles of a summary. */
+interface SummaryKeys {
+  median: string;
+  p95: string;
+  max: string;
+}
+
 interface OpenSample {
   row: DebugTimelineSample;
+}
+
+/**
+ * Fixed-size per-band loss counters for one round.
+ *
+ * Five bands, two counters each, for the life of the round. Nothing here grows
+ * with the sample count, so a long round costs the same memory as a short one.
+ */
+interface BandLossCounters {
+  sampleCounts: number[];
+  untrackedCounts: number[];
+  withoutPosition: number;
+}
+
+/**
+ * Fold one sample into the aggregate.
+ *
+ * A sample with no finite `pointerY` reaches no band. Counting it as untracked
+ * would invent a loss figure for a band the pointer was never measured in, and
+ * counting it as tracked would hide the exclusion, so it is counted on its own
+ * and the reader is told how many rows that was.
+ */
+function recordBandLoss(
+  counters: BandLossCounters,
+  pointerY: number | null,
+  trackingState: TrackingState | null,
+): void {
+  if (pointerY === null) {
+    counters.withoutPosition += 1;
+    return;
+  }
+  const index = lossBandIndex(pointerY);
+  if (index < 0) {
+    counters.withoutPosition += 1;
+    return;
+  }
+  counters.sampleCounts[index] = (counters.sampleCounts[index] ?? 0) + 1;
+  if (trackingState !== 'tracked') {
+    counters.untrackedCounts[index] = (counters.untrackedCounts[index] ?? 0) + 1;
+  }
+}
+
+/**
+ * Index of the band owning `y`, or `-1` when it falls outside every band.
+ *
+ * A finite `y` outside [0, 1] cannot be attributed to a band, so it is
+ * reported as an unpositioned sample rather than silently clamped into an edge
+ * band that was never observed.
+ */
+function lossBandIndex(y: number): number {
+  for (let index = 0; index < debugLossBands.length; index += 1) {
+    const band = debugLossBands[index];
+    const last = index === debugLossBands.length - 1;
+    if (band === undefined || y < band.top || y > band.bottom) {
+      continue;
+    }
+    // The last band is closed at 1.0; every other band is closed at its bottom,
+    // so a shared edge belongs to the higher band and no row lands in two.
+    if (!last && y >= band.bottom) {
+      continue;
+    }
+    return index;
+  }
+  return -1;
+}
+
+function emptyBandLossCounters(): BandLossCounters {
+  return {
+    sampleCounts: new Array<number>(debugLossBands.length).fill(0),
+    untrackedCounts: new Array<number>(debugLossBands.length).fill(0),
+    withoutPosition: 0,
+  };
+}
+
+function clearBandLossCounters(counters: BandLossCounters): void {
+  for (let index = 0; index < debugLossBands.length; index += 1) {
+    counters.sampleCounts[index] = 0;
+    counters.untrackedCounts[index] = 0;
+  }
+  counters.withoutPosition = 0;
+}
+
+/** Copy the counters out, so a later round cannot mutate a built report. */
+function copyBandLoss(counters: BandLossCounters): DebugLossBandAggregate[] {
+  return debugLossBands.map((_band, index) => {
+    const sampleCount = finiteCount(counters.sampleCounts[index] ?? 0);
+    const untrackedCount = finiteCount(counters.untrackedCounts[index] ?? 0);
+    return {
+      sampleCount,
+      untrackedCount,
+      untrackedRatio: sampleCount > 0 ? untrackedCount / sampleCount : null,
+    };
+  });
 }
 
 /**
@@ -193,6 +422,18 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
   let frameTime: DurationSeries = emptySeries();
   let inferenceTime: DurationSeries = emptySeries();
   let inputAge: DurationSeries = emptySeries();
+  let slashSpeed: SampleSeries<DebugSpeedSummary> = createSlashSpeedSeries(exactSampleLimit);
+  /**
+   * Fruit ids already folded into `slashSpeed`.
+   *
+   * game-core emits at most one `fruit-sliced` per fruit, so a repeated id can
+   * only be the same slice arriving twice. Deduping here is what keeps a
+   * replayed frame from double-counting one speed, which would quietly inflate
+   * both `count` and the percentiles of the distribution this summary exists to
+   * measure. The recorder is local and per-round, so the set is bounded by the
+   * fruit a round spawns.
+   */
+  const countedSlices = new Set<string>();
   let slots: Array<DebugTimelineSample | undefined> = [];
   let write = 0;
   let filled = 0;
@@ -203,6 +444,7 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
   let seenState = false;
   let transitions = 0;
   const trackingTimeMs = emptyTrackingTime();
+  const bandLoss = emptyBandLossCounters();
   let lastSourceTimestampMs = Number.NaN;
   let submittedBaseline: number | null = null;
   let skippedBaseline = 0;
@@ -220,6 +462,8 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
     frameTime = createDurationSeries(exactSampleLimit);
     inferenceTime = createDurationSeries(exactSampleLimit);
     inputAge = createDurationSeries(exactSampleLimit);
+    slashSpeed = createSlashSpeedSeries(exactSampleLimit);
+    countedSlices.clear();
     slots = new Array<DebugTimelineSample | undefined>(timelineCapacity);
     write = 0;
     filled = 0;
@@ -230,6 +474,7 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
     seenState = false;
     transitions = 0;
     clearTrackingTime(trackingTimeMs);
+    clearBandLossCounters(bandLoss);
     lastSourceTimestampMs = Number.NaN;
     submittedBaseline = null;
     skippedBaseline = 0;
@@ -288,6 +533,11 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
       inputMode = sample.inputMode;
       const state = sample.pointer?.trackingState ?? 'searching';
       advanceTracking(sample.nowMs, state);
+      const pointerY = finiteOrNull(sample.pointer?.position.y);
+      // Aggregated here, where every sample of the round passes. Doing this in
+      // `build` would only ever see the rows the timeline ring buffer retained,
+      // which after a wrap is the tail of the round rather than the round.
+      recordBandLoss(bandLoss, pointerY, sample.pointer ? state : null);
       const age = inputAgeMs(sample.pointer);
       if (sample.pointer && age !== null && sample.pointer.sourceTimestampMs !== lastSourceTimestampMs) {
         inputAge.record(age);
@@ -304,8 +554,11 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
           inputAgeMs: age,
           trackingState: sample.pointer ? state : null,
           pointerX: finiteOrNull(sample.pointer?.position.x),
-          pointerY: finiteOrNull(sample.pointer?.position.y),
+          pointerY,
           activeFruitCount: finiteCount(sample.activeFruitCount),
+          confidence: finiteOrNull(sample.confidence),
+          tipVisibility: finiteOrNull(sample.tipVisibility),
+          handScaleM: finiteOrNull(sample.handScaleM),
         },
       };
     },
@@ -362,6 +615,24 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
         }
       }
     },
+    noteSliceEvents(events: readonly GameEvent[]): void {
+      if (!active) {
+        return;
+      }
+      for (const event of events) {
+        if (event.type !== 'fruit-sliced') {
+          continue;
+        }
+        const fruitId = event.payload.fruitId;
+        if (countedSlices.has(fruitId)) {
+          continue;
+        }
+        countedSlices.add(fruitId);
+        // A non-finite or negative speed is dropped by the series rather than
+        // stored as 0, so an unusable event cannot pull the distribution down.
+        slashSpeed.record(event.payload.slashSpeed);
+      }
+    },
     build(input: DebugSessionBuildInput): DebugSessionReport | null {
       if (!active || !Number.isFinite(input.nowMs)) {
         return null;
@@ -386,9 +657,18 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
             'Retained apex rows, +y down. spawnApexAggregates.apexesAtOrBelowCenter counts every spawn whose apex stayed at or below y = 0.5, including rows the list has dropped.',
           inputAgeMs: 'processedTimestampMs minus sourceTimestampMs for one pointer sample.',
           frameMs: 'Milliseconds from the PlayCanvas update callback through frameend.',
+          slashSpeed:
+            'fruit-sliced slashSpeed, in normalized gameplay units per millisecond. Same unit as PointerState.speed and SlashConfig.minSpeed. count covers every slice this round; a null percentile means no slice was recorded, never a speed of zero.',
+          lossByBand:
+            'lossByBand covers the whole round: each band counts every recorded sample with a finite pointerY in that vertical band, including samples the timeline has already discarded. It is not derived from the timeline rows, so it stays comparable between a short round and one long enough to wrap the ring buffer. The timeline is the opposite: once timelineSamplesDropped is above zero it is a suffix of the round, not the whole round, and per-band figures read from it are windowed. A band owns top <= y < bottom and the last band also owns y = 1.00, so a row on a shared edge counts once, in the higher band. samplesWithoutPosition counts samples that recorded no finite pointerY and reached no band at all; they are never folded into one, so the aggregate covers fewer samples than the round held whenever that count is above zero. A null untrackedRatio means no sample landed in that band, which is not the same as a ratio of zero.',
         },
         device: input.environment,
         viewport: input.viewport,
+        capture: {
+          width: input.capture ? input.capture.width : null,
+          height: input.capture ? input.capture.height : null,
+        },
+        config: copyRecordedConfig(input.config),
         graphicsBackend: input.graphicsBackend,
         inputMode,
         roundDurationMs: nonNegative(input.nowMs - input.roundStartedAtMs),
@@ -397,6 +677,7 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
         frameTime: frameTime.summary(),
         inferenceTime: inferenceTime.summary(),
         inputAge: inputAge.summary(),
+        slashSpeed: slashSpeed.summary(),
         framesSubmitted: submittedBaseline === null ? 0 : Math.max(0, latestSubmitted - submittedBaseline),
         framesSkipped: submittedBaseline === null ? 0 : Math.max(0, latestSkipped - skippedBaseline),
         maxInFlightFrames: maxInFlight,
@@ -417,6 +698,8 @@ export function createDebugSessionRecorder(options?: DebugSessionRecorderOptions
         fruitsNeverReachedCenter: apex.neverReachedCenter,
         spawnApexes: apex.rows,
         spawnApexAggregates: copyApexAggregates(input.spawnApexAggregates),
+        lossByBand: copyBandLoss(bandLoss),
+        samplesWithoutPosition: bandLoss.withoutPosition,
         timelineCapacity,
         timelineSamplesDropped: dropped,
         timeline,
@@ -472,7 +755,20 @@ export function browserDebugDownloadEnv(): DebugDownloadEnv {
   };
 }
 
-function createDurationSeries(exactLimit: number): DurationSeries {
+/**
+ * Bounded series shared by every duration and rate summary.
+ *
+ * A non-finite or negative value is dropped rather than stored as `0`, so a
+ * missing measurement never looks like a real one. Below the exact limit the
+ * percentiles come from the sorted samples; above it they come from the fixed
+ * histogram, whose `binWidth` sets the approximation's resolution.
+ */
+function createSampleSeries<T extends { count: number }>(
+  exactLimit: number,
+  binWidth: number,
+  keys: SummaryKeys,
+  empty: T,
+): SampleSeries<T> {
   const exact: number[] = [];
   const bins = new Array<number>(histogramBinCount).fill(0);
   let count = 0;
@@ -490,51 +786,83 @@ function createDurationSeries(exactLimit: number): DurationSeries {
       if (exact.length < exactLimit) {
         exact.push(value);
       }
-      const index = Math.min(histogramBinCount - 1, Math.floor(value / histogramBinMs));
+      const index = Math.min(histogramBinCount - 1, Math.floor(value / binWidth));
       bins[index] = (bins[index] ?? 0) + 1;
     },
-    summary(): DebugDurationSummary {
+    summary(): T {
       if (count === 0) {
-        return { count: 0, medianMs: null, p95Ms: null, maxMs: null };
+        return empty;
       }
+      let median: number;
+      let p95: number;
       if (count <= exactLimit) {
         const sorted = [...exact].sort((left, right) => left - right);
-        return {
-          count,
-          medianMs: medianOfSorted(sorted),
-          p95Ms: nearestRank(sorted, 0.95),
-          maxMs: max,
-        };
+        median = medianOfSorted(sorted);
+        p95 = nearestRank(sorted, 0.95);
+      } else {
+        median = histogramPercentile(bins, count, 0.5, binWidth);
+        p95 = histogramPercentile(bins, count, 0.95, binWidth);
       }
       return {
         count,
-        medianMs: histogramPercentile(bins, count, 0.5),
-        p95Ms: histogramPercentile(bins, count, 0.95),
-        maxMs: max,
-      };
+        [keys.median]: median,
+        [keys.p95]: p95,
+        [keys.max]: max,
+      } as T;
     },
   };
+}
+
+function createDurationSeries(exactLimit: number): DurationSeries {
+  return createSampleSeries<DebugDurationSummary>(
+    exactLimit,
+    histogramBinMs,
+    { median: 'medianMs', p95: 'p95Ms', max: 'maxMs' },
+    emptyDurationSummary(),
+  );
+}
+
+function createSlashSpeedSeries(exactLimit: number): SampleSeries<DebugSpeedSummary> {
+  return createSampleSeries<DebugSpeedSummary>(
+    exactLimit,
+    histogramBinUnitsPerMs,
+    { median: 'medianUnitsPerMs', p95: 'p95UnitsPerMs', max: 'maxUnitsPerMs' },
+    emptySpeedSummary(),
+  );
+}
+
+function emptyDurationSummary(): DebugDurationSummary {
+  return { count: 0, medianMs: null, p95Ms: null, maxMs: null };
+}
+
+function emptySpeedSummary(): DebugSpeedSummary {
+  return { count: 0, medianUnitsPerMs: null, p95UnitsPerMs: null, maxUnitsPerMs: null };
 }
 
 function emptySeries(): DurationSeries {
   return {
     record(): void {},
     summary(): DebugDurationSummary {
-      return { count: 0, medianMs: null, p95Ms: null, maxMs: null };
+      return emptyDurationSummary();
     },
   };
 }
 
-function histogramPercentile(bins: readonly number[], count: number, p: number): number {
+function histogramPercentile(
+  bins: readonly number[],
+  count: number,
+  p: number,
+  binWidth: number,
+): number {
   const rank = Math.ceil(p * count);
   let seen = 0;
   for (let index = 0; index < bins.length; index += 1) {
     seen += bins[index] ?? 0;
     if (seen >= rank) {
-      return index * histogramBinMs;
+      return index * binWidth;
     }
   }
-  return (bins.length - 1) * histogramBinMs;
+  return (bins.length - 1) * binWidth;
 }
 
 function medianOfSorted(sorted: readonly number[]): number {
@@ -574,6 +902,44 @@ function chronological(
     }
   }
   return rows;
+}
+
+/**
+ * Copy so a later mutation of the live config cannot change what a downloaded
+ * file means. An absent config records `NaN`, which `JSON.stringify` writes as
+ * `null`. That keeps "not recorded" distinct from a real threshold of `0`.
+ */
+function copyRecordedConfig(config: DebugRecordedConfig | undefined): DebugRecordedConfig {
+  if (!config) {
+    return {
+      activeRange: {
+        top: Number.NaN,
+        right: Number.NaN,
+        bottom: Number.NaN,
+        left: Number.NaN,
+      },
+      enterConfidence: Number.NaN,
+      remainConfidence: Number.NaN,
+      minConfidence: Number.NaN,
+      temporaryLossMs: Number.NaN,
+      maxContinuousGapMs: Number.NaN,
+      mirrorX: false,
+    };
+  }
+  return {
+    activeRange: {
+      top: config.activeRange.top,
+      right: config.activeRange.right,
+      bottom: config.activeRange.bottom,
+      left: config.activeRange.left,
+    },
+    enterConfidence: config.enterConfidence,
+    remainConfidence: config.remainConfidence,
+    minConfidence: config.minConfidence,
+    temporaryLossMs: config.temporaryLossMs,
+    maxContinuousGapMs: config.maxContinuousGapMs,
+    mirrorX: config.mirrorX,
+  };
 }
 
 function copyApexAggregates(aggregates: SpawnApexAggregates): SpawnApexAggregates {
