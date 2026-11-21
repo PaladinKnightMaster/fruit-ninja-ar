@@ -39,40 +39,46 @@ interface ProfilePoint {
   radius: number;
 }
 
-const appleProfile: readonly ProfilePoint[] = [
-  { y: -0.46, radius: 0.04 },
-  { y: -0.28, radius: 0.3 },
-  { y: -0.02, radius: 0.48 },
-  { y: 0.24, radius: 0.4 },
-  { y: 0.4, radius: 0.16 },
-  { y: 0.56, radius: 0.045 },
-];
+const profileRings = 17;
 
-const citrusProfile: readonly ProfilePoint[] = [
-  { y: -0.46, radius: 0.06 },
-  { y: -0.24, radius: 0.38 },
-  { y: 0, radius: 0.49 },
-  { y: 0.24, radius: 0.38 },
-  { y: 0.46, radius: 0.06 },
-];
+const appleProfile: readonly ProfilePoint[] = Array.from({ length: profileRings }, (_, index) => {
+  const t = index / (profileRings - 1);
+  const theta = 0.08 + t * (Math.PI - 0.16);
+  const sin = Math.sin(theta);
+  const cos = Math.cos(theta);
+  // Plump spherical apple with fuller upper shoulder and tapered base.
+  const y = -0.47 * cos * (1 - 0.06 * sin * sin);
+  const radius = 0.49 * sin * (0.96 + 0.06 * sin - 0.05 * cos);
+  return { y, radius };
+});
 
-const melonProfile: readonly ProfilePoint[] = [
-  { y: -0.34, radius: 0.1 },
-  { y: -0.12, radius: 0.46 },
-  { y: 0.1, radius: 0.5 },
-  { y: 0.28, radius: 0.32 },
-  { y: 0.4, radius: 0.08 },
-];
+const citrusProfile: readonly ProfilePoint[] = Array.from({ length: profileRings }, (_, index) => {
+  const t = index / (profileRings - 1);
+  const theta = 0.07 + t * (Math.PI - 0.14);
+  // Smooth oblate citrus / orange sphere.
+  const y = -0.46 * Math.cos(theta);
+  const radius = 0.5 * Math.sin(theta);
+  return { y, radius };
+});
+
+const melonProfile: readonly ProfilePoint[] = Array.from({ length: profileRings }, (_, index) => {
+  const t = index / (profileRings - 1);
+  const theta = 0.07 + t * (Math.PI - 0.14);
+  // Full, rounded watermelon ellipsoid.
+  const y = -0.49 * Math.cos(theta);
+  const radius = 0.5 * Math.pow(Math.sin(theta), 0.9);
+  return { y, radius };
+});
 
 const profiles: readonly (readonly ProfilePoint[])[] = [appleProfile, citrusProfile, melonProfile];
 
-const wholeSegments = 12;
-const halfSegments = 8;
-const fleshSegments = 8;
+const wholeSegments = 28;
+const halfSegments = 18;
+const fleshSegments = 20;
 
 /** Flesh sits just in front of the skin so the cut reads from the orthographic camera. */
 const fleshZ = 0.04;
-const fleshRadius = 0.4;
+const fleshRadius = 0.44;
 
 export function authoredFruit(kindIndex: number): AuthoredFruit {
   const kind = kindIndex >= 0 && kindIndex < fruitKindCount ? kindIndex : 0;
@@ -81,7 +87,7 @@ export function authoredFruit(kindIndex: number): AuthoredFruit {
   return {
     kind: name,
     whole: lathe(profile, wholeSegments, 0, Math.PI * 2),
-    halfSkin: lathe(profile, halfSegments, -Math.PI / 2, Math.PI),
+    halfSkin: lathe(profile, halfSegments, -Math.PI / 2, Math.PI, -0.22, 0.4),
     halfFlesh: fleshSemicircle(fleshRadius, fleshSegments, fleshZ),
   };
 }
@@ -91,6 +97,8 @@ function lathe(
   segments: number,
   angleStart: number,
   angleSweep: number,
+  zBias = 0,
+  zScale = 1,
 ): AuthoredMeshData {
   const positions: number[] = [];
   const normals: number[] = [];
@@ -109,7 +117,7 @@ function lathe(
       const angle = angleStart + angleSweep * (column / segments);
       const cosine = Math.cos(angle);
       const sine = Math.sin(angle);
-      positions.push(cosine * point.radius, point.y, sine * point.radius);
+      positions.push(cosine * point.radius, point.y, sine * point.radius * zScale + zBias);
       normals.push(cosine * normal.radius, normal.y, sine * normal.radius);
     }
   }

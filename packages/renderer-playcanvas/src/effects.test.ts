@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { NormalizedGameplayVec2 } from '@camera-slice/contracts';
-import { feedbackAgeMs, sparkOffset, sparkSpeedScale } from './effects';
+import { feedbackAgeMs, sliceHalfPose, sparkOffset, sparkScaleFactor, sparkSpeedScale } from './effects';
 import type { SparkBurstSource } from './effects';
 import {
   crossSpread,
+  hitFeedbackDurationMs,
+  sliceHalfOffset,
   sparksPerHit,
   sparkDurationMs,
   sparkMaxSpeedScale,
@@ -257,5 +259,95 @@ describe('speed-scaled intensity', () => {
         expect(drift).toBeLessThanOrEqual(maxDrift);
       }
     }
+  });
+});
+
+describe('sliceHalfPose and sparkScaleFactor', () => {
+  it('places halves at sliceHalfOffset at age 0 and separates them further over time', () => {
+    const source = {
+      position: { x: 0.5, y: 0.5 },
+      slashDirection: { x: 1, y: 0 },
+      slashSpeed: sparkReferenceSpeed,
+      initialVelocity: { x: 0, y: 0 },
+      initialRotation: 0,
+    };
+    const atBirth = sliceHalfPose(source, 0);
+    const later = sliceHalfPose(source, 200);
+    expect(atBirth).not.toBeNull();
+    expect(later).not.toBeNull();
+    if (!atBirth || !later) {
+      return;
+    }
+    const birthDistance = Math.hypot(
+      atBirth.centerA.x - atBirth.centerB.x,
+      atBirth.centerA.y - atBirth.centerB.y,
+    );
+    const laterDistance = Math.hypot(
+      later.centerA.x - later.centerB.x,
+      later.centerA.y - later.centerB.y,
+    );
+    expect(birthDistance).toBeCloseTo(sliceHalfOffset * 2, 8);
+    expect(laterDistance).toBeGreaterThan(birthDistance);
+  });
+
+  it('applies downward ballistic gravity, initial velocity, and opposite spin to sliced halves', () => {
+    const source = {
+      position: { x: 0.4, y: 0.3 },
+      slashDirection: { x: 1, y: 0 },
+      slashSpeed: sparkReferenceSpeed,
+      initialVelocity: { x: 0.0005, y: -0.0002 },
+      initialRotation: 0,
+    };
+    const atBirth = sliceHalfPose(source, 0);
+    const atEnd = sliceHalfPose(source, hitFeedbackDurationMs);
+    expect(atBirth).not.toBeNull();
+    expect(atEnd).not.toBeNull();
+    if (!atBirth || !atEnd) {
+      return;
+    }
+    const midXEnd = (atEnd.centerA.x + atEnd.centerB.x) * 0.5;
+    const midYEnd = (atEnd.centerA.y + atEnd.centerB.y) * 0.5;
+    expect(midXEnd).toBeGreaterThan(source.position.x);
+    expect(midYEnd).toBeGreaterThan(source.position.y);
+    expect(atEnd.angleDegA).toBeGreaterThan(atBirth.angleDegA);
+    expect(atEnd.angleDegB).toBeLessThan(atBirth.angleDegB);
+    expect(atEnd.tiltDeg).toBeGreaterThan(0);
+  });
+
+  it('separates halves faster for a harder slash and rejects negative/non-finite age', () => {
+    const soft = sliceHalfPose(
+      { position: { x: 0.5, y: 0.5 }, slashDirection: { x: 0, y: 1 }, slashSpeed: 0.001 },
+      150,
+    );
+    const hard = sliceHalfPose(
+      { position: { x: 0.5, y: 0.5 }, slashDirection: { x: 0, y: 1 }, slashSpeed: observedMaxSlashSpeed },
+      150,
+    );
+    expect(soft).not.toBeNull();
+    expect(hard).not.toBeNull();
+    if (soft && hard) {
+      const softSpan = Math.hypot(soft.centerA.x - soft.centerB.x, soft.centerA.y - soft.centerB.y);
+      const hardSpan = Math.hypot(hard.centerA.x - hard.centerB.x, hard.centerA.y - hard.centerB.y);
+      expect(hardSpan).toBeGreaterThan(softSpan);
+    }
+    expect(
+      sliceHalfPose({ position: { x: 0.5, y: 0.5 }, slashDirection: { x: 1, y: 0 }, slashSpeed: 0.002 }, -1),
+    ).toBeNull();
+  });
+
+  it('tapers spark scale smoothly across sparkDurationMs', () => {
+    const start = sparkScaleFactor(0, sparkDurationMs);
+    const mid = sparkScaleFactor(sparkDurationMs * 0.5, sparkDurationMs);
+    const end = sparkScaleFactor(sparkDurationMs, sparkDurationMs);
+    expect(start).toBeCloseTo(1, 8);
+    expect(mid).not.toBeNull();
+    expect(end).not.toBeNull();
+    if (start !== null && mid !== null && end !== null) {
+      expect(mid).toBeLessThan(start);
+      expect(end).toBeLessThan(mid);
+      expect(end).toBeGreaterThan(0.2);
+    }
+    expect(sparkScaleFactor(-1, sparkDurationMs)).toBeNull();
+    expect(sparkScaleFactor(sparkDurationMs + 1, sparkDurationMs)).toBeNull();
   });
 });

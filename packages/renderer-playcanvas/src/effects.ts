@@ -2,6 +2,10 @@ import type { NormalizedGameplayVec2 } from '@camera-slice/contracts';
 import { gameplayPerpendicular, isFiniteVec } from './gameplay-space';
 import {
   crossSpread,
+  sliceHalfGravityPerMs2,
+  sliceHalfOffset,
+  sliceHalfSeparationSpeedPerMs,
+  sliceHalfSpinPerMs,
   sparkFallbackSlashDirection,
   sparkMaxSpeedScale,
   sparkMinSpeedScale,
@@ -135,6 +139,95 @@ export function sparkOffset(
     y: alongDistance * cut.y + acrossDistance * normal.y,
   };
   return isFiniteVec(offset) ? offset : null;
+}
+
+export interface SliceHalfPoseInput {
+  position: NormalizedGameplayVec2;
+  slashDirection: NormalizedGameplayVec2;
+  slashSpeed: number;
+  initialVelocity?: NormalizedGameplayVec2;
+  initialRotation?: number;
+}
+
+export interface SliceHalfPose {
+  centerA: NormalizedGameplayVec2;
+  centerB: NormalizedGameplayVec2;
+  /** Z-axis rotation in degrees for Half A. */
+  angleDegA: number;
+  /** Z-axis rotation in degrees for Half B. */
+  angleDegB: number;
+  /** 3D tumble pitch/roll in degrees so halves tilt in 3D as they separate. */
+  tiltDeg: number;
+}
+
+/**
+ * Ballistic separation, falling gravity, and opposite spin for the two halves
+ * of a sliced fruit over its presentation lifetime.
+ */
+export function sliceHalfPose(source: SliceHalfPoseInput, ageMs: number): SliceHalfPose | null {
+  if (!Number.isFinite(ageMs) || ageMs < 0 || !isFiniteVec(source.position)) {
+    return null;
+  }
+  const cut = unitCut(source.slashDirection);
+  const axis = gameplayPerpendicular(cut) ?? { x: 1, y: 0 };
+  const speedScale = sparkSpeedScale(source.slashSpeed);
+  const separation = sliceHalfOffset + sliceHalfSeparationSpeedPerMs * speedScale * ageMs;
+
+  const vx = source.initialVelocity && isFiniteVec(source.initialVelocity) ? source.initialVelocity.x : 0;
+  const vy = source.initialVelocity && isFiniteVec(source.initialVelocity) ? source.initialVelocity.y : 0;
+  const cx = source.position.x + vx * ageMs;
+  const cy = source.position.y + vy * ageMs + 0.5 * sliceHalfGravityPerMs2 * ageMs * ageMs;
+
+  const centerA = {
+    x: cx + axis.x * separation,
+    y: cy + axis.y * separation,
+  };
+  const centerB = {
+    x: cx - axis.x * separation,
+    y: cy - axis.y * separation,
+  };
+  if (!isFiniteVec(centerA) || !isFiniteVec(centerB)) {
+    return null;
+  }
+
+  // `axis` is the gameplay direction Half A separates toward (+y down). In
+  // world space (+y up), that vector is `(axis.x, -axis.y)`. Since the half
+  // mesh has its flat cut edge on local Y (`x = 0`) and its curved dome on
+  // local +X, rotating by `atan2(-axis.y, axis.x)` aligns the flat cut edge
+  // directly along the slash line with Half A's dome facing +axis and Half B's
+  // mirrored dome (`-scale.x`) facing -axis.
+  const axisAngleRad = Math.atan2(-axis.y, axis.x);
+  const initRotRad =
+    source.initialRotation !== undefined && Number.isFinite(source.initialRotation)
+      ? source.initialRotation
+      : 0;
+  const baseDeg = ((axisAngleRad + initRotRad) * 180) / Math.PI;
+  const spinDeg = (sliceHalfSpinPerMs * speedScale * ageMs * 180) / Math.PI;
+
+  return {
+    centerA,
+    centerB,
+    angleDegA: baseDeg + spinDeg,
+    angleDegB: baseDeg - spinDeg,
+    tiltDeg: spinDeg * 0.45,
+  };
+}
+
+/**
+ * Smooth size taper for a spark over `sparkDurationMs` so sparks shrink as they fly out.
+ */
+export function sparkScaleFactor(ageMs: number, durationMs: number): number | null {
+  if (
+    !Number.isFinite(ageMs) ||
+    !Number.isFinite(durationMs) ||
+    ageMs < 0 ||
+    durationMs <= 0 ||
+    ageMs > durationMs
+  ) {
+    return null;
+  }
+  const progress = ageMs / durationMs;
+  return 1 - 0.65 * progress;
 }
 
 /** The slot's fan angle. A negative slot wraps instead of indexing out. */
