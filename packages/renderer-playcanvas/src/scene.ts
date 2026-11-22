@@ -327,6 +327,22 @@ export async function createMinimalMouseScene(
       trail = presentSlashTrail(trail, frame.pointer, trailEntities.length);
       try {
         sliceAudio.playEvents(frame.events);
+        sliceAudio.playWhoosh(frame.pointer);
+        let spawnedCount = 0;
+        let missedCount = 0;
+        for (const event of frame.events) {
+          if (event.type === 'fruit-spawned') {
+            spawnedCount += 1;
+          } else if (event.type === 'fruit-missed') {
+            missedCount += 1;
+          }
+        }
+        if (spawnedCount > 0) {
+          sliceAudio.playToss(spawnedCount);
+        }
+        if (missedCount > 0) {
+          sliceAudio.playMiss();
+        }
       } catch (error) {
         if (!reportedAudioFailure) {
           reportedAudioFailure = true;
