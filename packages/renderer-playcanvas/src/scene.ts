@@ -136,6 +136,11 @@ export interface MinimalMouseScene {
   graphicsBackend(): string;
   /** Resume the slice tone after a user gesture. Sound is not required to play. */
   unlockAudio(): void;
+  /** Optional presentation audio cues for round start, combo bonus, countdown, and round end. */
+  playRoundStart(): void;
+  playComboFanfare(comboSize: number): void;
+  playCountdownTick(secondsLeft: number): void;
+  playRoundEnd(reason: 'manual' | 'strikes' | 'time-up', isNewBest?: boolean): void;
   dispose(): void;
 }
 
@@ -443,6 +448,30 @@ export async function createMinimalMouseScene(
           return;
         }
         sliceAudio.unlock();
+      },
+      playRoundStart(): void {
+        if (disposed) {
+          return;
+        }
+        sliceAudio.playRoundStart();
+      },
+      playComboFanfare(comboSize: number): void {
+        if (disposed) {
+          return;
+        }
+        sliceAudio.playComboFanfare(comboSize);
+      },
+      playCountdownTick(secondsLeft: number): void {
+        if (disposed) {
+          return;
+        }
+        sliceAudio.playCountdownTick(secondsLeft);
+      },
+      playRoundEnd(reason: 'manual' | 'strikes' | 'time-up', isNewBest = false): void {
+        if (disposed) {
+          return;
+        }
+        sliceAudio.playRoundEnd(reason, isNewBest);
       },
       dispose(): void {
         if (disposed) {

@@ -58,6 +58,37 @@ export interface MissSoundProfile {
   peakGain: number;
 }
 
+export interface RoundStartSoundProfile {
+  durationSeconds: number;
+  firstNoteHz: number;
+  secondNoteHz: number;
+  peakGain: number;
+}
+
+export interface ComboFanfareProfile {
+  comboSize: number;
+  durationSeconds: number;
+  rootHz: number;
+  thirdHz: number;
+  fifthHz: number;
+  peakGain: number;
+}
+
+export interface CountdownTickProfile {
+  secondsLeft: number;
+  durationSeconds: number;
+  pitchHz: number;
+  peakGain: number;
+}
+
+export interface RoundEndSoundProfile {
+  reason: 'manual' | 'strikes' | 'time-up';
+  isNewBest: boolean;
+  durationSeconds: number;
+  notesHz: readonly number[];
+  peakGain: number;
+}
+
 export interface SliceAudio {
   /** Call from a click or key so the browser allows sound. */
   unlock(): void;
@@ -69,6 +100,14 @@ export interface SliceAudio {
   playToss(waveSize?: number): void;
   /** Plays a low muted wooden thud when a fruit wave is missed. */
   playMiss(): void;
+  /** Plays a crisp dojo start chime when a new round begins. */
+  playRoundStart(): void;
+  /** Plays a harmonic chord burst when a multi-slice combo is scored. */
+  playComboFanfare(comboSize: number): void;
+  /** Plays a pitched urgent countdown tick during the final 10 seconds. */
+  playCountdownTick(secondsLeft: number): void;
+  /** Plays a round-complete or new-best fanfare when a round ends. */
+  playRoundEnd(reason: 'manual' | 'strikes' | 'time-up', isNewBest?: boolean): void;
   dispose(): void;
 }
 
@@ -203,6 +242,87 @@ export function missSoundProfile(): MissSoundProfile {
     startHz: 142,
     endHz: 56,
     peakGain: 0.038,
+  };
+}
+
+/**
+ * Pure acoustic profile for a round-start dojo bell cue.
+ */
+export function roundStartSoundProfile(): RoundStartSoundProfile {
+  return {
+    durationSeconds: 0.22,
+    firstNoteHz: 392, // G4
+    secondNoteHz: 587.33, // D5
+    peakGain: 0.044,
+  };
+}
+
+/**
+ * Pure acoustic profile for a multi-fruit combo fanfare chord (`comboSize >= 2`).
+ */
+export function comboFanfareProfile(comboSize: number): ComboFanfareProfile {
+  const clampedCombo = Number.isFinite(comboSize)
+    ? Math.max(2, Math.min(6, Math.trunc(comboSize)))
+    : 2;
+  const stepIndex = Math.min(comboChimeFrequencies.length - 1, clampedCombo - 1);
+  const rootHz = comboChimeFrequencies[stepIndex] ?? 587.33;
+  return {
+    comboSize: clampedCombo,
+    durationSeconds: 0.21,
+    rootHz,
+    thirdHz: rootHz * 1.25,
+    fifthHz: rootHz * 1.5,
+    peakGain: Math.min(0.056, 0.034 + (clampedCombo - 2) * 0.005),
+  };
+}
+
+/**
+ * Pure acoustic profile for a final-10s countdown tick (`10..1`).
+ */
+export function countdownTickProfile(secondsLeft: number): CountdownTickProfile {
+  const clampedSeconds = Number.isFinite(secondsLeft)
+    ? Math.max(1, Math.min(10, Math.trunc(secondsLeft)))
+    : 10;
+  const urgency = (10 - clampedSeconds) / 9;
+  return {
+    secondsLeft: clampedSeconds,
+    durationSeconds: 0.055,
+    pitchHz: 640 + urgency * 320,
+    peakGain: 0.022 + urgency * 0.012,
+  };
+}
+
+/**
+ * Pure acoustic profile for round-end / new-best fanfare.
+ */
+export function roundEndSoundProfile(
+  reason: 'manual' | 'strikes' | 'time-up',
+  isNewBest = false,
+): RoundEndSoundProfile {
+  if (isNewBest) {
+    return {
+      reason,
+      isNewBest: true,
+      durationSeconds: 0.36,
+      notesHz: [523.25, 659.25, 783.99, 1046.5],
+      peakGain: 0.052,
+    };
+  }
+  if (reason === 'strikes') {
+    return {
+      reason,
+      isNewBest: false,
+      durationSeconds: 0.28,
+      notesHz: [329.63, 246.94, 164.81],
+      peakGain: 0.044,
+    };
+  }
+  return {
+    reason,
+    isNewBest: false,
+    durationSeconds: 0.26,
+    notesHz: [523.25, 659.25, 783.99],
+    peakGain: 0.044,
   };
 }
 
@@ -382,6 +502,96 @@ export function createSliceAudio(createContext?: () => AudioContext | null): Sli
       const profile = missSoundProfile();
       voices += 1;
       if (!startSimplePitchCue(ctx, 'triangle', profile.startHz, profile.endHz, profile.durationSeconds, profile.peakGain, releaseVoice)) {
+        releaseVoice();
+        disabled = true;
+      }
+    },
+    playRoundStart(): void {
+      const ctx = contextOrNull();
+      if (!ctx || ctx.state === 'suspended' || voices >= maxVoices) {
+        return;
+      }
+      const profile = roundStartSoundProfile();
+      voices += 1;
+      if (
+        !startSimplePitchCue(
+          ctx,
+          'sine',
+          profile.firstNoteHz,
+          profile.secondNoteHz,
+          profile.durationSeconds,
+          profile.peakGain,
+          releaseVoice,
+        )
+      ) {
+        releaseVoice();
+        disabled = true;
+      }
+    },
+    playComboFanfare(comboSize: number): void {
+      const ctx = contextOrNull();
+      if (!ctx || ctx.state === 'suspended' || voices >= maxVoices) {
+        return;
+      }
+      const profile = comboFanfareProfile(comboSize);
+      voices += 1;
+      if (
+        !startSimplePitchCue(
+          ctx,
+          'triangle',
+          profile.rootHz,
+          profile.fifthHz,
+          profile.durationSeconds,
+          profile.peakGain,
+          releaseVoice,
+        )
+      ) {
+        releaseVoice();
+        disabled = true;
+      }
+    },
+    playCountdownTick(secondsLeft: number): void {
+      const ctx = contextOrNull();
+      if (!ctx || ctx.state === 'suspended' || voices >= maxVoices) {
+        return;
+      }
+      const profile = countdownTickProfile(secondsLeft);
+      voices += 1;
+      if (
+        !startSimplePitchCue(
+          ctx,
+          'sine',
+          profile.pitchHz,
+          profile.pitchHz * 0.86,
+          profile.durationSeconds,
+          profile.peakGain,
+          releaseVoice,
+        )
+      ) {
+        releaseVoice();
+        disabled = true;
+      }
+    },
+    playRoundEnd(reason: 'manual' | 'strikes' | 'time-up', isNewBest = false): void {
+      const ctx = contextOrNull();
+      if (!ctx || ctx.state === 'suspended' || voices >= maxVoices) {
+        return;
+      }
+      const profile = roundEndSoundProfile(reason, isNewBest);
+      const startHz = profile.notesHz[0] ?? 523.25;
+      const endHz = profile.notesHz[profile.notesHz.length - 1] ?? 783.99;
+      voices += 1;
+      if (
+        !startSimplePitchCue(
+          ctx,
+          isNewBest ? 'triangle' : 'sine',
+          startHz,
+          endHz,
+          profile.durationSeconds,
+          profile.peakGain,
+          releaseVoice,
+        )
+      ) {
         releaseVoice();
         disabled = true;
       }

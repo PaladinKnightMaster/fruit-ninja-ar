@@ -28,6 +28,7 @@ export interface SliceCalloutSnapshot {
   readonly currentStreak: number;
   readonly bestCombo: number;
   readonly comboBonusScore: number;
+  readonly comboBonusAwarded: number;
 }
 
 export interface SliceCalloutTracker {
@@ -73,6 +74,7 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
   let currentStreak = 0;
   let bestCombo = 0;
   let comboBonusScore = 0;
+  let comboBonusAwarded = 0;
   let lastSliceAtMs = Number.NEGATIVE_INFINITY;
   let lastNowMs = 0;
 
@@ -103,6 +105,7 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
       currentStreak,
       bestCombo,
       comboBonusScore,
+      comboBonusAwarded,
     };
   }
 
@@ -110,6 +113,7 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
     advance(events: readonly GameEvent[], nowMs: number): SliceCalloutSnapshot {
       const safeNowMs = Number.isFinite(nowMs) ? nowMs : lastNowMs;
       lastNowMs = safeNowMs;
+      comboBonusAwarded = 0;
 
       if (safeNowMs - lastSliceAtMs > comboWindowMs) {
         currentStreak = 0;
@@ -145,7 +149,9 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
 
         if (currentStreak >= 2) {
           comboBonusScore += 1;
-          const comboLabel = `COMBO ×${currentStreak}!`;
+          comboBonusAwarded += 1;
+          const comboBonusForStreak = currentStreak - 1;
+          const comboLabel = `COMBO ×${currentStreak} +${comboBonusForStreak}!`;
           const comboY = Math.max(0.1, y - 0.06);
           const existingCombo = active.find(
             (item) => item.kind === 'combo' && item.streakId === streakId,
@@ -184,6 +190,7 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
       const safeNowMs = Number.isFinite(nowMs) ? nowMs : lastNowMs;
       lastNowMs = safeNowMs;
       currentStreak = 0;
+      comboBonusAwarded = 0;
       pushCallout({
         kind: 'miss',
         label: `✕ ${strikeNumber}/${maxStrikes}`,
@@ -201,6 +208,7 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
       currentStreak = 0;
       bestCombo = 0;
       comboBonusScore = 0;
+      comboBonusAwarded = 0;
       lastSliceAtMs = Number.NEGATIVE_INFINITY;
       lastNowMs = 0;
     },
