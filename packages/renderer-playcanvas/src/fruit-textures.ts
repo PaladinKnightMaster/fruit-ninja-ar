@@ -536,6 +536,36 @@ export function authoredBladeGlowTexture(size = 128): RgbaTextureData {
   return { width: safeSize, height: safeSize, data };
 }
 
+/**
+ * Radial shockwave ring + central slash flare texture for `flashEntities`:
+ * combines a bright central core with a crisp outer shockwave ring near `r = 0.76`.
+ */
+export function authoredShockwaveRingTexture(size = 128): RgbaTextureData {
+  const safeSize = Number.isInteger(size) && size >= 16 ? size : 128;
+  const data = new Uint8Array(safeSize * safeSize * 4);
+  for (let y = 0; y < safeSize; y += 1) {
+    const ny = (y / (safeSize - 1) - 0.5) * 2;
+    for (let x = 0; x < safeSize; x += 1) {
+      const nx = (x / (safeSize - 1) - 0.5) * 2;
+      const radius = Math.hypot(nx, ny);
+      const offset = (y * safeSize + x) * 4;
+      if (radius >= 1) {
+        writePixel(data, offset, 0, 0, 0, 0);
+        continue;
+      }
+      const core = Math.pow(Math.max(0, 1 - radius / 0.48), 1.6);
+      const ringBand = Math.exp(-Math.pow((radius - 0.76) / 0.095, 2)) * 0.88;
+      const slashLine = Math.exp(-Math.pow(ny / 0.14, 2)) * Math.max(0, 1 - radius);
+      const alpha = Math.min(1, Math.max(core * 0.85, ringBand, slashLine));
+      const r = 255;
+      const g = Math.min(255, 215 + core * 40);
+      const b = Math.min(255, 140 + (core + ringBand * 0.5) * 115);
+      writePixel(data, offset, r, g, b, alpha * 255);
+    }
+  }
+  return { width: safeSize, height: safeSize, data };
+}
+
 function writePixel(
   buffer: Uint8Array,
   offset: number,

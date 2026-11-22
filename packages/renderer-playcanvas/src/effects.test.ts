@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { NormalizedGameplayVec2 } from '@camera-slice/contracts';
 import {
   feedbackAgeMs,
+  shockwaveScaleFactor,
   sliceHalfPose,
   sparkOffset,
   sparkScaleFactor,
@@ -367,5 +368,16 @@ describe('sliceHalfPose and sparkScaleFactor', () => {
     expect(end).toBeCloseTo(0.58, 6);
     expect(splatterScaleFactor(-1, hitFeedbackDurationMs)).toBeNull();
     expect(splatterScaleFactor(hitFeedbackDurationMs + 1, hitFeedbackDurationMs)).toBeNull();
+  });
+
+  it('expands the slice shockwave ring rapidly across flashDurationMs', () => {
+    const start = shockwaveScaleFactor(0, 140);
+    const mid = shockwaveScaleFactor(70, 140);
+    const end = shockwaveScaleFactor(140, 140);
+    expect(start).toBeCloseTo(0.65, 6);
+    expect(mid).toBeGreaterThan(start!);
+    expect(end).toBeCloseTo(1.45, 6);
+    expect(shockwaveScaleFactor(-1, 140)).toBeNull();
+    expect(shockwaveScaleFactor(141, 140)).toBeNull();
   });
 });

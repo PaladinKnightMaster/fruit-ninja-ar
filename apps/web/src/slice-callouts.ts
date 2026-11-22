@@ -1,4 +1,4 @@
-import type { GameEvent } from '@camera-slice/contracts';
+import type { FruitState, GameEvent, NormalizedGameplayVec2 } from '@camera-slice/contracts';
 
 /** Maximum gap between `fruit-sliced` events that still counts as one combo swipe. */
 export const comboWindowMs = 280;
@@ -8,6 +8,35 @@ export const calloutDurationMs = 680;
 
 /** Fixed pool capacity so the frame loop never allocates DOM nodes. */
 export const calloutPoolSize = 6;
+
+/**
+ * Maximum ratio of `distance(hitPoint, fruitCenter) / colliderRadius` that
+ * qualifies as a bullseye Critical Slice (`CRITICAL +2!`).
+ */
+export const criticalCenterRatio = 0.25;
+
+/**
+ * Returns true when `hitPoint` lies within the bullseye center (`<= 25%` of
+ * `colliderRadius`) of the sliced fruit.
+ */
+export function isCriticalCenterCut(
+  hitPoint: NormalizedGameplayVec2,
+  fruitCenter: NormalizedGameplayVec2,
+  colliderRadius: number,
+): boolean {
+  if (
+    !Number.isFinite(hitPoint.x) ||
+    !Number.isFinite(hitPoint.y) ||
+    !Number.isFinite(fruitCenter.x) ||
+    !Number.isFinite(fruitCenter.y) ||
+    !Number.isFinite(colliderRadius) ||
+    !(colliderRadius > 0)
+  ) {
+    return false;
+  }
+  const distance = Math.hypot(hitPoint.x - fruitCenter.x, hitPoint.y - fruitCenter.y);
+  return distance <= colliderRadius * criticalCenterRatio;
+}
 
 export interface SliceCallout {
   id: number;
@@ -32,7 +61,11 @@ export interface SliceCalloutSnapshot {
 }
 
 export interface SliceCalloutTracker {
-  advance(events: readonly GameEvent[], nowMs: number): SliceCalloutSnapshot;
+  advance(
+    events: readonly GameEvent[],
+    nowMs: number,
+    fruits?: readonly FruitState[],
+  ): SliceCalloutSnapshot;
   noteStrike(nowMs: number, strikeNumber: number, maxStrikes: number): SliceCalloutSnapshot;
   noteBlitz(nowMs: number): SliceCalloutSnapshot;
   reset(): void;
@@ -111,7 +144,11 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
   }
 
   return {
-    advance(events: readonly GameEvent[], nowMs: number): SliceCalloutSnapshot {
+    advance(
+      events: readonly GameEvent[],
+      nowMs: number,
+      fruits?: readonly FruitState[],
+    ): SliceCalloutSnapshot {
       const safeNowMs = Number.isFinite(nowMs) ? nowMs : lastNowMs;
       lastNowMs = safeNowMs;
       comboBonusAwarded = 0;
@@ -137,14 +174,27 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
 
         const x = clamp01(event.payload.hitPoint.x);
         const y = clamp01(event.payload.hitPoint.y);
+        const matchedFruit = fruits?.find((item) => item.id === event.payload.fruitId);
+        const isCritical =
+          matchedFruit !== undefined &&
+          isCriticalCenterCut(
+            event.payload.hitPoint,
+            matchedFruit.position,
+            matchedFruit.colliderRadius,
+          );
+
+        if (isCritical) {
+          comboBonusScore += 1;
+          comboBonusAwarded += 1;
+        }
 
         pushCallout({
-          kind: 'slice',
-          label: '+1',
+          kind: isCritical ? 'combo' : 'slice',
+          label: isCritical ? 'CRITICAL +2!' : '+1',
           x,
           y,
           bornAtMs: safeNowMs,
-          comboSize: 1,
+          comboSize: isCritical ? 2 : 1,
           streakId,
         });
 

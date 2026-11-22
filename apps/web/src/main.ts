@@ -345,7 +345,11 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         pointerTracked: latest?.trackingState === 'tracked',
         autoEndEnabled: !(debug?.visible() ?? false),
       });
-      let callouts = calloutTracker.advance(advanced.frame.events, frameNowMs);
+      let callouts = calloutTracker.advance(
+        advanced.frame.events,
+        frameNowMs,
+        session.fruits(),
+      );
       if (callouts.comboBonusAwarded > 0) {
         activeScene.playComboFanfare(callouts.currentStreak);
       }

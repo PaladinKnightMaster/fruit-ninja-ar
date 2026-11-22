@@ -12,6 +12,7 @@ import {
   authoredBladeGlowTexture,
   authoredDojoWoodTexture,
   authoredFruitTextures,
+  authoredShockwaveRingTexture,
 } from './fruit-textures';
 
 describe('authored fruit', () => {
@@ -135,6 +136,11 @@ describe('authored fruit', () => {
     const glow = authoredBladeGlowTexture(64);
     expect(glow.data[(32 * 64 + 32) * 4 + 3]).toBeGreaterThan(220);
     expect(glow.data[3]).toBe(0);
+
+    const ring = authoredShockwaveRingTexture(64);
+    expect(ring.width).toBe(64);
+    expect(ring.data[(32 * 64 + 32) * 4 + 3]).toBeGreaterThan(200);
+    expect(ring.data[3]).toBe(0);
   });
 });
 

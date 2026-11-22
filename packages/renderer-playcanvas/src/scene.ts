@@ -19,6 +19,7 @@ import {
 import type { GraphicsDevice, Texture } from 'playcanvas';
 import {
   feedbackAgeMs,
+  shockwaveScaleFactor,
   sliceHalfPose,
   sparkOffset,
   sparkScaleFactor,
@@ -262,7 +263,7 @@ export async function createMinimalMouseScene(
     const comboPointerMaterial = createFlatMaterial(comboPointerColor);
     const trailMaterial = createGlowMaterial(library.bladeGlowTexture, trailColor);
     const comboTrailMaterial = createGlowMaterial(library.bladeGlowTexture, comboTrailColor);
-    const flashMaterial = createGlowMaterial(library.bladeGlowTexture, flashColor);
+    const flashMaterial = createGlowMaterial(library.shockwaveRingTexture, flashColor);
     const sparkMaterial = createFlatMaterial(sparkColor);
     const backdrop = createBackdrop(backdropSlotName, library, backdropMaterial, app);
     const fruitSlots = fruitSlotNames.map((name) => createWhole(name, library, skinMaterials, app));
@@ -709,12 +710,14 @@ function placeFlashes(
       continue;
     }
     const ageMs = visual ? feedbackAgeMs(visual.hideAtMs, nowMs, hitFeedbackDurationMs) : null;
-    if (!visual || ageMs === null || ageMs < 0 || ageMs > flashDurationMs) {
+    const ringFactor =
+      ageMs !== null ? shockwaveScaleFactor(ageMs, flashDurationMs) : null;
+    if (!visual || ageMs === null || ringFactor === null) {
       hide(entity);
       continue;
     }
     const baseScale = sphereScaleForGameplayRadius(
-      visual.colliderRadius * flashRadiusScale,
+      visual.colliderRadius * flashRadiusScale * ringFactor,
       aspect,
       orthoHalfHeight,
       primitiveSphereRadius,
@@ -731,9 +734,9 @@ function placeFlashes(
       Math.hypot(cutDx, cutDy) > 0 ? (Math.atan2(cutDy, cutDx) * 180) / Math.PI : 0;
     const aligned = orientedScale(baseScale, cutAngleDeg);
     const streakScale = {
-      x: aligned.x * (0.82 + 0.22 * fade),
-      y: aligned.y * (0.1 + 0.1 * fade),
-      z: aligned.z * (0.1 + 0.1 * fade),
+      x: aligned.x * (0.95 + 0.18 * fade),
+      y: aligned.y * (0.58 + 0.24 * fade),
+      z: aligned.z * (0.58 + 0.24 * fade),
     };
     showAt(entity, world, streakScale, flashPlaneZ);
     entity.setLocalEulerAngles(0, 0, cutAngleDeg);
