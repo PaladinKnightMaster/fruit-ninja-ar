@@ -62,11 +62,53 @@ function pickSpin(motion: FruitMotionConfig, random: RandomSource, directionSign
   return directionSign * mag;
 }
 
+export type WavePacingPhase = 'opening' | 'mid' | 'blitz';
+
+export interface WavePacingProfile {
+  phase: WavePacingPhase;
+  intervalScale: number;
+  singleThreshold: number;
+  doubleThreshold: number;
+}
+
+/**
+ * Progressive 60s arcade round pacing:
+ * - Opening (`0..15s`): steady cadence (`1.0x`), 30% solo / 42% double / 28% triple
+ * - Mid-Round (`15..40s`): brisker cadence (`0.85x`), 22% solo / 42% double / 36% triple
+ * - Final Blitz (`40s+`): high-energy finale (`0.72x`), 12% solo / 40% double / 48% triple
+ */
+export function wavePacingForElapsedMs(elapsedRoundMs = 0): WavePacingProfile {
+  const safeMs = Number.isFinite(elapsedRoundMs) && elapsedRoundMs >= 0 ? elapsedRoundMs : 0;
+  if (safeMs >= 40_000) {
+    return {
+      phase: 'blitz',
+      intervalScale: 0.72,
+      singleThreshold: 0.12,
+      doubleThreshold: 0.52,
+    };
+  }
+  if (safeMs >= 15_000) {
+    return {
+      phase: 'mid',
+      intervalScale: 0.85,
+      singleThreshold: 0.22,
+      doubleThreshold: 0.64,
+    };
+  }
+  return {
+    phase: 'opening',
+    intervalScale: 1,
+    singleThreshold: 0.3,
+    doubleThreshold: 0.72,
+  };
+}
+
 /**
  * Generates a choreographed wave motion graph of `1..maxWave` fruits with:
  * - staggered starter positions (`spawnX`, stepped `spawnY` lead),
  * - stratified max heights (`targetApex.y` across high / mid / low bands),
- * - pattern-specific lateral trajectories (`cascade`, `crisscross`, `fountain`).
+ * - pattern-specific lateral trajectories (`cascade`, `crisscross`, `fountain`),
+ * - progressive multi-fruit wave density as `elapsedRoundMs` advances.
  */
 export function buildWaveMotionGraph(
   motion: FruitMotionConfig,
@@ -74,10 +116,16 @@ export function buildWaveMotionGraph(
   fixedStepMs: number,
   maxWave: number,
   random: RandomSource,
+  elapsedRoundMs = 0,
 ): WaveFruitLaunchSpec[] {
+  const pacing = wavePacingForElapsedMs(elapsedRoundMs);
   const waveRoll = random.next();
   const waveSize =
-    waveRoll < 0.3 ? 1 : waveRoll < 0.72 ? Math.min(2, maxWave) : Math.min(3, maxWave);
+    waveRoll < pacing.singleThreshold
+      ? 1
+      : waveRoll < pacing.doubleThreshold
+        ? Math.min(2, maxWave)
+        : Math.min(3, maxWave);
 
   const patternIndex = Math.min(
     PATTERNS.length - 1,

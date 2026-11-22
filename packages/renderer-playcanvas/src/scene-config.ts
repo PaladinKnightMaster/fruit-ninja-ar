@@ -258,11 +258,13 @@ export const trailColor = { r: 0.86, g: 0.93, b: 1 } as const;
 export const flashColor = { r: 1, g: 0.94, b: 0.62 } as const;
 export const sparkColor = { r: 1, g: 0.78, b: 0.28 } as const;
 
-/** Per-fruit juice droplet colors matching apple, citrus, and watermelon. */
+/** Per-fruit juice droplet colors matching apple, citrus, watermelon, mango, and plum. */
 export const fruitJuiceColors = [
   { r: 0.96, g: 0.36, b: 0.3 },
   { r: 1, g: 0.62, b: 0.14 },
   { r: 0.96, g: 0.24, b: 0.32 },
+  { r: 1, g: 0.74, b: 0.12 },
+  { r: 0.82, g: 0.22, b: 0.62 },
 ] as const;
 
 /** Skin colors for the authored whole fruit and the outside of each half. */
@@ -270,6 +272,8 @@ export const fruitSkinColors = [
   { r: 0.8, g: 0.14, b: 0.16 },
   { r: 0.95, g: 0.5, b: 0.08 },
   { r: 0.18, g: 0.66, b: 0.26 },
+  { r: 0.96, g: 0.58, b: 0.14 },
+  { r: 0.46, g: 0.14, b: 0.54 },
 ] as const;
 
 /** Interior colors for the authored cut. Not produced by mesh cutting. */
@@ -277,4 +281,6 @@ export const fruitFleshColors = [
   { r: 0.98, g: 0.9, b: 0.74 },
   { r: 0.99, g: 0.82, b: 0.42 },
   { r: 0.96, g: 0.38, b: 0.42 },
+  { r: 1, g: 0.78, b: 0.22 },
+  { r: 0.94, g: 0.66, b: 0.48 },
 ] as const;

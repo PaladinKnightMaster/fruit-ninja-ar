@@ -122,6 +122,34 @@ export function sliceSoundProfile(
       comboStep: clampedCombo,
     };
   }
+  if (kind === 3) {
+    // Mango: lush tropical slice.
+    return {
+      kind,
+      durationSeconds: 0.15,
+      bodyStartHz: 240 * brightBoost,
+      bodyEndHz: 84,
+      splashCutoffStartHz: 1680 * brightBoost,
+      splashCutoffEndHz: 430,
+      peakGain,
+      chimeHz,
+      comboStep: clampedCombo,
+    };
+  }
+  if (kind === 4) {
+    // Plum: crisp stone-fruit pop.
+    return {
+      kind,
+      durationSeconds: 0.138,
+      bodyStartHz: 295 * brightBoost,
+      bodyEndHz: 104,
+      splashCutoffStartHz: 2020 * brightBoost,
+      splashCutoffEndHz: 540,
+      peakGain,
+      chimeHz,
+      comboStep: clampedCombo,
+    };
+  }
   // Apple: crisp, snappy bite.
   return {
     kind: 0,

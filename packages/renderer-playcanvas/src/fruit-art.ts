@@ -6,9 +6,9 @@
  * gameplay-radius scale still fits the collider. +Z points toward the camera.
  */
 
-export const fruitKindCount = 3;
+export const fruitKindCount = 5;
 
-export const fruitKindNames = ['apple', 'citrus', 'melon'] as const;
+export const fruitKindNames = ['apple', 'citrus', 'melon', 'mango', 'plum'] as const;
 
 export type FruitKindName = (typeof fruitKindNames)[number];
 
@@ -73,7 +73,37 @@ const melonProfile: readonly ProfilePoint[] = Array.from({ length: profileRings 
   return { y, radius };
 });
 
-const profiles: readonly (readonly ProfilePoint[])[] = [appleProfile, citrusProfile, melonProfile];
+const mangoProfile: readonly ProfilePoint[] = Array.from({ length: profileRings }, (_, index) => {
+  const t = index / (profileRings - 1);
+  const theta = 0.07 + t * (Math.PI - 0.14);
+  const sin = Math.sin(theta);
+  const cos = Math.cos(theta);
+  // Elongated tropical mango ovoid with fuller upper crown and tapered lower tip.
+  const y = -0.5 * cos;
+  const taper = 0.95 - 0.08 * cos;
+  const radius = 0.45 * sin * taper;
+  return { y, radius };
+});
+
+const plumProfile: readonly ProfilePoint[] = Array.from({ length: profileRings }, (_, index) => {
+  const t = index / (profileRings - 1);
+  const theta = 0.075 + t * (Math.PI - 0.15);
+  const sin = Math.sin(theta);
+  const cos = Math.cos(theta);
+  // Plump stone-fruit silhouette with subtle cleft dimple at the poles.
+  const cleft = 1 - 0.04 * Math.pow(Math.abs(cos), 3);
+  const y = -0.475 * cos * cleft;
+  const radius = 0.485 * sin * (0.98 + 0.04 * Math.sin(theta));
+  return { y, radius };
+});
+
+const profiles: readonly (readonly ProfilePoint[])[] = [
+  appleProfile,
+  citrusProfile,
+  melonProfile,
+  mangoProfile,
+  plumProfile,
+];
 
 const wholeSegments = 28;
 const halfSegments = 18;

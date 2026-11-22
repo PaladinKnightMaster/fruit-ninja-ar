@@ -96,8 +96,10 @@ describe('authored fruit', () => {
     const apple = authoredFruitTextures(0, 64);
     const citrus = authoredFruitTextures(1, 64);
     const melon = authoredFruitTextures(2, 64);
+    const mango = authoredFruitTextures(3, 64);
+    const plum = authoredFruitTextures(4, 64);
 
-    for (const texSet of [apple, citrus, melon]) {
+    for (const texSet of [apple, citrus, melon, mango, plum]) {
       for (const tex of [texSet.skin, texSet.flesh, texSet.splatter]) {
         expect(tex.width).toBe(64);
         expect(tex.height).toBe(64);

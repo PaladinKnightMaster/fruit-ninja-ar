@@ -15,7 +15,7 @@ import { copyDebugCounters, createDebugCounters } from './debug-counters';
 import type { GameDebugCounters, SlashRejectReason } from './debug-counters';
 import { integrateFruitMotion } from './kinematics';
 import { copyVec, isFiniteVec } from './vec';
-import { buildWaveMotionGraph } from './wave-motion';
+import { buildWaveMotionGraph, wavePacingForElapsedMs } from './wave-motion';
 
 /**
  * Recent spawn-apex rows kept by `spawnApexes`. Older rows drop.
@@ -251,8 +251,13 @@ class Simulation implements GameSimulation {
       rawMaxWave !== undefined && Number.isFinite(rawMaxWave) && rawMaxWave > 1
         ? Math.min(4, Math.trunc(rawMaxWave))
         : 1;
-    while (this.#spawnCreditMs >= this.#simulation.spawnIntervalMs) {
-      this.#spawnCreditMs -= this.#simulation.spawnIntervalMs;
+    const effectiveIntervalMs =
+      maxWave > 1
+        ? this.#simulation.spawnIntervalMs *
+          wavePacingForElapsedMs(this.#simulatedMs).intervalScale
+        : this.#simulation.spawnIntervalMs;
+    while (this.#spawnCreditMs >= effectiveIntervalMs) {
+      this.#spawnCreditMs -= effectiveIntervalMs;
       if (maxWave === 1) {
         const id = `fruit-${this.#nextId}`;
         this.#addFruit(id, {
@@ -279,6 +284,7 @@ class Simulation implements GameSimulation {
         this.#simulation.fixedStepMs,
         maxWave,
         this.#random,
+        this.#simulatedMs,
       );
       for (const spec of wave) {
         const id = `fruit-${this.#nextId}`;

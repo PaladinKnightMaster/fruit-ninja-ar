@@ -44,6 +44,22 @@ export function authoredFruitTextures(
       splatter: buildJuiceSplatter(safeSize, { r: 235, g: 48, b: 64 }, 2),
     };
   }
+  if (kind === 3) {
+    return {
+      kind: name,
+      skin: buildMangoSkin(safeSize),
+      flesh: buildMangoFlesh(safeSize),
+      splatter: buildJuiceSplatter(safeSize, { r: 255, g: 184, b: 28 }, 3),
+    };
+  }
+  if (kind === 4) {
+    return {
+      kind: name,
+      skin: buildPlumSkin(safeSize),
+      flesh: buildPlumFlesh(safeSize),
+      splatter: buildJuiceSplatter(safeSize, { r: 196, g: 44, b: 142 }, 4),
+    };
+  }
   return {
     kind: name,
     skin: buildAppleSkin(safeSize),
@@ -395,6 +411,101 @@ export function authoredDojoWoodTexture(size = 256): RgbaTextureData {
     }
   }
   return { width: safeSize, height: safeSize, data };
+}
+
+function buildMangoSkin(size: number): RgbaTextureData {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    const v = y / (size - 1);
+    const poleFade = Math.sin(v * Math.PI);
+    for (let x = 0; x < size; x += 1) {
+      const u = x / (size - 1);
+      // Tropical sunset gradient: crimson-coral crown blending into golden-amber and lime-gold tip.
+      const swirl = 0.08 * Math.sin(u * Math.PI * 2 * 2 + v * 2.2) * poleFade;
+      const band = Math.max(0, Math.min(1, v + swirl));
+      const r = 246 - band * 26;
+      const g = 74 + band * 134;
+      const b = 34 + Math.max(0, band - 0.55) * 60;
+      writePixel(data, (y * size + x) * 4, r, g, b, 255);
+    }
+  }
+  return { width: size, height: size, data };
+}
+
+function buildMangoFlesh(size: number): RgbaTextureData {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    const ny = (y / (size - 1) - 0.5) * 2;
+    for (let x = 0; x < size; x += 1) {
+      const nx = (x / (size - 1) - 0.5) * 2;
+      const radius = Math.hypot(nx, ny);
+      const offset = (y * size + x) * 4;
+      if (radius >= 0.91) {
+        writePixel(data, offset, 232, 96, 32, 255);
+        continue;
+      }
+      // Oval fibrous pit in the center of the mango cut.
+      const pitDist = Math.hypot(nx * 1.65, ny * 0.95);
+      if (pitDist < 0.28) {
+        const fiber = 0.5 + 0.5 * Math.sin((nx * 18 + ny * 10) * Math.PI);
+        writePixel(data, offset, 244 - fiber * 16, 206 - fiber * 18, 122 - fiber * 14, 255);
+        continue;
+      }
+      const glow = Math.max(0, 1 - radius * 0.45);
+      writePixel(data, offset, 255, 178 + glow * 32, 24 + glow * 22, 255);
+    }
+  }
+  return { width: size, height: size, data };
+}
+
+function buildPlumSkin(size: number): RgbaTextureData {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    const v = y / (size - 1);
+    const poleFade = Math.sin(v * Math.PI);
+    for (let x = 0; x < size; x += 1) {
+      const u = x / (size - 1);
+      // Deep royal violet skin with dusty lavender-silver bloom patches.
+      const bloom =
+        Math.max(0, Math.sin(u * Math.PI * 2 * 2 + 0.9) * Math.sin(v * Math.PI * 2)) *
+        poleFade;
+      const r = 104 + bloom * 56;
+      const g = 24 + bloom * 42;
+      const b = 126 + bloom * 64;
+      writePixel(data, (y * size + x) * 4, r, g, b, 255);
+    }
+  }
+  return { width: size, height: size, data };
+}
+
+function buildPlumFlesh(size: number): RgbaTextureData {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    const ny = (y / (size - 1) - 0.5) * 2;
+    for (let x = 0; x < size; x += 1) {
+      const nx = (x / (size - 1) - 0.5) * 2;
+      const radius = Math.hypot(nx, ny);
+      const offset = (y * size + x) * 4;
+      if (radius >= 0.9) {
+        writePixel(data, offset, 96, 20, 118, 255);
+        continue;
+      }
+      // Central mahogany stone pit.
+      const stoneDist = Math.hypot(nx * 1.25, ny * 0.95);
+      if (stoneDist < 0.22) {
+        const ridge = 0.5 + 0.5 * Math.cos(nx * 24);
+        writePixel(data, offset, 112 + ridge * 22, 54 + ridge * 14, 32 + ridge * 10, 255);
+        continue;
+      }
+      // Juicy amber-rose stone-fruit flesh.
+      const radialFlush = Math.max(0, (radius - 0.22) / 0.68);
+      const r = 248 - radialFlush * 28;
+      const g = 186 - radialFlush * 74;
+      const b = 98 + radialFlush * 32;
+      writePixel(data, offset, r, g, b, 255);
+    }
+  }
+  return { width: size, height: size, data };
 }
 
 /**
