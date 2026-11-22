@@ -52,8 +52,9 @@ describe('slice callout tracker', () => {
     expect(doubleSlice.currentStreak).toBe(2);
     expect(doubleSlice.bestCombo).toBe(2);
     expect(doubleSlice.comboBonusScore).toBe(1);
+    expect(doubleSlice.comboBonusAwarded).toBe(1);
     const comboCallout = doubleSlice.callouts.find((item) => item.kind === 'combo');
-    expect(comboCallout?.label).toBe('COMBO ×2!');
+    expect(comboCallout?.label).toBe('COMBO ×2 +1!');
 
     const tripleSlice = tracker.advance(
       [sliceEvent('fruit-3', 0.64, 0.4, 200 + comboWindowMs)],
@@ -62,9 +63,10 @@ describe('slice callout tracker', () => {
     expect(tripleSlice.currentStreak).toBe(3);
     expect(tripleSlice.bestCombo).toBe(3);
     expect(tripleSlice.comboBonusScore).toBe(2);
+    expect(tripleSlice.comboBonusAwarded).toBe(1);
     const upgradedCombo = tripleSlice.callouts.filter((item) => item.kind === 'combo');
     expect(upgradedCombo).toHaveLength(1);
-    expect(upgradedCombo[0]?.label).toBe('COMBO ×3!');
+    expect(upgradedCombo[0]?.label).toBe('COMBO ×3 +2!');
   });
 
   it('resets the active streak after comboWindowMs while preserving bestCombo for the round', () => {
@@ -81,6 +83,7 @@ describe('slice callout tracker', () => {
     expect(afterGap.currentStreak).toBe(1);
     expect(afterGap.bestCombo).toBe(2);
     expect(afterGap.comboBonusScore).toBe(1);
+    expect(afterGap.comboBonusAwarded).toBe(0);
 
     tracker.reset();
     expect(tracker.snapshot()).toEqual({
@@ -88,6 +91,7 @@ describe('slice callout tracker', () => {
       currentStreak: 0,
       bestCombo: 0,
       comboBonusScore: 0,
+      comboBonusAwarded: 0,
     });
   });
 

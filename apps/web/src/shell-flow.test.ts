@@ -20,6 +20,15 @@ describe('shell flow', () => {
       }),
     ).toBe('Three misses! You sliced 9 fruits. Best combo: ×3! New best!');
     expect(
+      resultsSummary(10, {
+        bestCombo: 4,
+        comboBonusScore: 5,
+        endReason: 'time-up',
+        bestScore: 15,
+        isNewBest: true,
+      }),
+    ).toBe('Time up! You sliced 10 fruits. Best combo: ×4! Combo bonus: +5 (15 pts). New best!');
+    expect(
       resultsSummary(5, {
         bestCombo: 1,
         endReason: 'time-up',

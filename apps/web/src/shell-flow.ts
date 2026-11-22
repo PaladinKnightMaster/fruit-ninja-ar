@@ -10,12 +10,13 @@ export type RoundEndReason = 'manual' | 'strikes' | 'time-up';
 
 export interface RoundResultsOptions {
   bestCombo?: number;
+  comboBonusScore?: number;
   endReason?: RoundEndReason;
   bestScore?: number;
   isNewBest?: boolean;
 }
 
-/** Results copy. `score` is the session total. A miss does not increase it. */
+/** Results copy. `score` is the sliced-fruit count; `comboBonusScore` adds multi-slice bonus points. */
 export function resultsSummary(
   score: number,
   comboOrOptions: number | RoundResultsOptions = 0,
@@ -42,13 +43,22 @@ export function resultsSummary(
     parts.push(`Best combo: ×${streak}!`);
   }
 
+  const comboBonus =
+    options.comboBonusScore !== undefined && Number.isFinite(options.comboBonusScore) && options.comboBonusScore > 0
+      ? Math.trunc(options.comboBonusScore)
+      : 0;
+  const totalScore = sliced + comboBonus;
+  if (comboBonus > 0) {
+    parts.push(`Combo bonus: +${comboBonus} (${totalScore} pts).`);
+  }
+
   const bestScore =
     options.bestScore !== undefined && Number.isFinite(options.bestScore)
       ? Math.trunc(options.bestScore)
       : 0;
-  if (options.isNewBest && sliced > 0) {
+  if (options.isNewBest && totalScore > 0) {
     parts.push('New best!');
-  } else if (bestScore > sliced) {
+  } else if (bestScore > totalScore) {
     parts.push(`Best: ${bestScore}.`);
   }
 

@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { GameEvent, PointerState } from '@camera-slice/contracts';
 import {
+  comboFanfareProfile,
+  countdownTickProfile,
   createSliceAudio,
   missSoundProfile,
+  roundEndSoundProfile,
+  roundStartSoundProfile,
   sliceSoundProfile,
   tossSoundProfile,
   whooshSoundProfile,
@@ -247,6 +251,23 @@ describe('createSliceAudio', () => {
     );
     expect(tossSoundProfile(3).endHz).toBeGreaterThan(tossSoundProfile(1).startHz);
     expect(missSoundProfile().startHz).toBeGreaterThan(missSoundProfile().endHz);
+
+    // Round start, combo fanfare, countdown tick, and round end profiles scale and trigger cleanly.
+    expect(roundStartSoundProfile().secondNoteHz).toBeGreaterThan(
+      roundStartSoundProfile().firstNoteHz,
+    );
+    expect(comboFanfareProfile(4).rootHz).toBeGreaterThan(comboFanfareProfile(2).rootHz);
+    expect(countdownTickProfile(1).pitchHz).toBeGreaterThan(countdownTickProfile(10).pitchHz);
+    expect(roundEndSoundProfile('time-up', true).notesHz).toHaveLength(4);
+    expect(roundEndSoundProfile('strikes', false).notesHz[0]).toBeGreaterThan(
+      roundEndSoundProfile('strikes', false).notesHz[2]!,
+    );
+
+    audio.playRoundStart();
+    audio.playComboFanfare(3);
+    audio.playCountdownTick(5);
+    audio.playRoundEnd('time-up', true);
+    expect(startedFrequencies.length).toBeGreaterThanOrEqual(6);
     audio.dispose();
   });
 });

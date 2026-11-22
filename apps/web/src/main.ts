@@ -134,7 +134,9 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     let phase: ShellPhase = 'menu';
     let roundSeed = 0;
     let shownScore = 0;
+    let slicedCount = 0;
     let roundStartedAtMs = 0;
+    let lastCountdownSecond = -1;
     const recorder: DebugSessionRecorder | null = import.meta.env.DEV ? createDebugSessionRecorder() : null;
 
     scene = await createMinimalMouseScene(
@@ -270,6 +272,8 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       samples = createFreshPointerGate();
       phase = 'playing';
       shownScore = 0;
+      slicedCount = 0;
+      lastCountdownSecond = -1;
       roundStartedAtMs = browserClock.nowMs();
       roundRules.startRound(roundStartedAtMs, {
         waitForTracking: mode === 'camera',
@@ -284,6 +288,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       nodes.results.hidden = true;
       nodes.finishRound.hidden = false;
       activeScene.unlockAudio();
+      activeScene.playRoundStart();
       if (debug?.visible()) {
         recorder?.begin(roundStartedAtMs, roundStartedAtMs);
       }
@@ -298,10 +303,13 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       roundStatusHud.setVisible(false);
       nodes.finishRound.hidden = true;
       nodes.results.hidden = false;
+      const calloutSnapshot = calloutTracker.snapshot();
       const recordedBest = recordBestScore(shownScore);
       bestScore = recordedBest.bestScore;
-      nodes.resultsSummaryNode.textContent = resultsSummary(shownScore, {
-        bestCombo: calloutTracker.snapshot().bestCombo,
+      activeScene.playRoundEnd(endReason, recordedBest.isNewBest);
+      nodes.resultsSummaryNode.textContent = resultsSummary(slicedCount, {
+        bestCombo: calloutSnapshot.bestCombo,
+        comboBonusScore: calloutSnapshot.comboBonusScore,
         endReason,
         bestScore: recordedBest.bestScore,
         isNewBest: recordedBest.isNewBest,
@@ -336,14 +344,25 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         autoEndEnabled: !(debug?.visible() ?? false),
       });
       let callouts = calloutTracker.advance(advanced.frame.events, frameNowMs);
+      if (callouts.comboBonusAwarded > 0) {
+        activeScene.playComboFanfare(callouts.currentStreak);
+      }
       if (rulesState.strikeAdded) {
         callouts = calloutTracker.noteStrike(frameNowMs, rulesState.strikes, rulesState.maxStrikes);
       }
-      shownScore = advanced.score;
+      if (rulesState.timerActive && rulesState.remainingMs > 0 && rulesState.remainingMs <= 10_000) {
+        const secondsLeft = Math.ceil(rulesState.remainingMs / 1000);
+        if (secondsLeft !== lastCountdownSecond) {
+          lastCountdownSecond = secondsLeft;
+          activeScene.playCountdownTick(secondsLeft);
+        }
+      }
+      slicedCount = advanced.score;
+      shownScore = advanced.score + callouts.comboBonusScore;
       if (shownScore > bestScore) {
         bestScore = shownScore;
       }
-      scoreboard.show(advanced.score, callouts.currentStreak);
+      scoreboard.show(shownScore, callouts.currentStreak);
       roundStatusHud.paint(rulesState, bestScore);
       calloutLayer.paint(callouts);
       if (recorder?.recording()) {
