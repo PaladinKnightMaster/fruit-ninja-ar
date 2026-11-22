@@ -208,8 +208,8 @@ export function sliceHalfPose(source: SliceHalfPoseInput, ageMs: number): SliceH
     centerA,
     centerB,
     angleDegA: baseDeg + spinDeg,
-    angleDegB: baseDeg - spinDeg,
-    tiltDeg: spinDeg * 0.45,
+    angleDegB: baseDeg + 180 - spinDeg,
+    tiltDeg: Math.min(14, spinDeg * 0.16),
   };
 }
 

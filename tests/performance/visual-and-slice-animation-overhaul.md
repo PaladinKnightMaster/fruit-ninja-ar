@@ -28,10 +28,10 @@ Current scene pool (`fruitPoolSize = 8`, `hitFeedbackPoolSize = 8`, `trailPoolSi
 
 | Metric | Samples | Before p50 | Before p95 | Before max | After p50 | After p95 | After max |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `playCanvasUpdate` (all 240 frames) | 240 | 0.700 ms | 1.100 ms | 1.400 ms | 0.950 ms | 1.500 ms | 2.000 ms |
-| `playCanvasFrame` (all 240 frames) | 240 | 1.300 ms | 2.000 ms | 2.500 ms | 1.500 ms | 2.800 ms | 3.200 ms |
-| `playCanvasFrameByPresentation.whole` | 120 | 1.100 ms | 1.400 ms | 1.800 ms | 1.300 ms | 2.000 ms | 2.600 ms |
-| `playCanvasFrameByPresentation.sliced` | 120 | 1.600 ms | 2.100 ms | 2.500 ms | 2.100 ms | 2.900 ms | 3.200 ms |
-| `debugCanvas` (2D overlay) | 240 | 0.400 ms | 0.500 ms | 0.900 ms | 0.400 ms | 0.700 ms | 0.900 ms |
+| `playCanvasUpdate` (all 240 frames) | 240 | 0.700 ms | 1.100 ms | 1.400 ms | 0.500 ms | 0.800 ms | 1.100 ms |
+| `playCanvasFrame` (all 240 frames) | 240 | 1.300 ms | 2.000 ms | 2.500 ms | 0.900 ms | 1.500 ms | 2.000 ms |
+| `playCanvasFrameByPresentation.whole` | 120 | 1.100 ms | 1.400 ms | 1.800 ms | 0.800 ms | 1.200 ms | 1.400 ms |
+| `playCanvasFrameByPresentation.sliced` | 120 | 1.600 ms | 2.100 ms | 2.500 ms | 1.000 ms | 1.600 ms | 2.000 ms |
+| `debugCanvas` (2D overlay) | 240 | 0.400 ms | 0.500 ms | 0.900 ms | 0.200 ms | 0.400 ms | 0.500 ms |
 
-Both whole-fruit and eight-fruit split-burst presentations remain well inside the 16.67 ms 60 FPS frame budget (`p95 = 2.800 ms`, `max = 3.200 ms`). Pools remain fixed and no gameplay or collision authority moved into the renderer.
+Both whole-fruit and eight-fruit split-burst presentations remain well inside the 16.67 ms 60 FPS frame budget (`p95 = 1.500 ms`, `max = 2.000 ms`). Pools remain fixed and no gameplay or collision authority moved into the renderer.

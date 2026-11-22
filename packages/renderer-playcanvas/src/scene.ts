@@ -475,9 +475,9 @@ function placeActiveFruits(
       hide(slot.entity);
       continue;
     }
-    showAt(slot.entity, world, scale, targetPlaneZ);
+    showAt(slot.entity, world, uniformFruitScale(scale), targetPlaneZ);
     const deg = (visual.rotation * 180) / Math.PI;
-    slot.entity.setLocalEulerAngles(deg * 0.55, deg * 0.35, deg);
+    slot.entity.setLocalEulerAngles(deg * 0.35, deg * 0.25, deg);
   }
 }
 
@@ -525,13 +525,21 @@ function placeHitFeedback(
       hide(slot.halfB.entity);
       continue;
     }
-    const scaleA = orientedScale(scale, pose.angleDegA);
-    const scaleB = orientedScale(scale, pose.angleDegB);
-    showAt(slot.halfA.entity, worldA, scaleA, slicePlaneZ);
-    slot.halfA.entity.setLocalEulerAngles(pose.tiltDeg, pose.tiltDeg * 0.6, pose.angleDegA);
-    showAt(slot.halfB.entity, worldB, { x: -scaleB.x, y: scaleB.y, z: scaleB.z }, slicePlaneZ);
-    slot.halfB.entity.setLocalEulerAngles(-pose.tiltDeg, -pose.tiltDeg * 0.6, pose.angleDegB);
+    const halfScale = uniformFruitScale(scale);
+    showAt(slot.halfA.entity, worldA, halfScale, slicePlaneZ);
+    slot.halfA.entity.setLocalEulerAngles(pose.tiltDeg, pose.tiltDeg * 0.5, pose.angleDegA);
+    showAt(slot.halfB.entity, worldB, halfScale, slicePlaneZ);
+    slot.halfB.entity.setLocalEulerAngles(-pose.tiltDeg, -pose.tiltDeg * 0.5, pose.angleDegB);
   }
+}
+
+function uniformFruitScale(scale: { x: number; y: number; z: number }): {
+  x: number;
+  y: number;
+  z: number;
+} {
+  const uniform = Math.sqrt(scale.x * scale.y);
+  return { x: uniform, y: uniform, z: uniform };
 }
 
 function orientedScale(

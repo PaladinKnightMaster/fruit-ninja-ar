@@ -59,6 +59,33 @@ describe('authored fruit', () => {
     expect(meshIsValid(authoredSplatterDisc())).toBe(true);
   });
 
+  it('seals halfSkin directly onto the halfFlesh cut rim with no gap between skin and flesh', () => {
+    for (let kind = 0; kind < fruitKindCount; kind += 1) {
+      const art = authoredFruit(kind);
+      const fleshZ = art.halfFlesh.positions[2] ?? 0;
+      const skinCols = 19; // halfSegments (18) + 1
+      const rings = art.halfFlesh.positions.length / 3 - 1;
+      for (let ring = 0; ring < rings; ring += 1) {
+        const fleshIdx = (ring + 1) * 3;
+        const fx = art.halfFlesh.positions[fleshIdx] ?? 0;
+        const fy = art.halfFlesh.positions[fleshIdx + 1] ?? 0;
+        const fz = art.halfFlesh.positions[fleshIdx + 2] ?? 0;
+
+        // Inner cut spine (column 0) seals to x = 0, z = fleshZ.
+        const innerIdx = ring * skinCols * 3;
+        expect(art.halfSkin.positions[innerIdx] ?? 1).toBeCloseTo(0, 6);
+        expect(art.halfSkin.positions[innerIdx + 1] ?? 0).toBeCloseTo(fy, 6);
+        expect(art.halfSkin.positions[innerIdx + 2] ?? 0).toBeCloseTo(fleshZ, 6);
+
+        // Outer rim (last column) seals to the exact (fx, fy, fz) rim vertex of halfFlesh.
+        const outerIdx = (ring * skinCols + (skinCols - 1)) * 3;
+        expect(art.halfSkin.positions[outerIdx] ?? 0).toBeCloseTo(fx, 6);
+        expect(art.halfSkin.positions[outerIdx + 1] ?? 0).toBeCloseTo(fy, 6);
+        expect(art.halfSkin.positions[outerIdx + 2] ?? 0).toBeCloseTo(fz, 6);
+      }
+    }
+  });
+
   it('generates distinct procedural RGBA textures for fruit skins, cut interiors, and juice splatters', () => {
     const apple = authoredFruitTextures(0, 64);
     const citrus = authoredFruitTextures(1, 64);

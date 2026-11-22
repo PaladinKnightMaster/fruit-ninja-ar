@@ -77,11 +77,10 @@ const profiles: readonly (readonly ProfilePoint[])[] = [appleProfile, citrusProf
 
 const wholeSegments = 28;
 const halfSegments = 18;
-const fleshSegments = 20;
 
-/** Flesh sits just in front of the skin so the cut reads from the orthographic camera. */
+/** Flesh sits on the front cut plane of the sealed half-fruit dome. */
 const fleshZ = 0.04;
-const fleshRadius = 0.48;
+const fleshCutRatio = 0.76;
 const splatterRadius = 0.5;
 const splatterSegments = 24;
 
@@ -92,8 +91,8 @@ export function authoredFruit(kindIndex: number): AuthoredFruit {
   return {
     kind: name,
     whole: lathe(profile, wholeSegments, 0, Math.PI * 2),
-    halfSkin: lathe(profile, halfSegments, -Math.PI / 2, Math.PI, -0.22, 0.4),
-    halfFlesh: fleshSemicircle(fleshRadius, fleshSegments, fleshZ),
+    halfSkin: halfDome(profile, halfSegments, fleshZ, fleshCutRatio),
+    halfFlesh: fleshFromProfile(profile, fleshZ, fleshCutRatio),
   };
 }
 
@@ -176,21 +175,112 @@ function profileNormal(previous: ProfilePoint, next: ProfilePoint): { radius: nu
   return { radius: dy / length, y: -dr / length };
 }
 
-/** Front-facing semicircle. The flat edge is the authored cut. */
-function fleshSemicircle(radius: number, segments: number, z: number): AuthoredMeshData {
+/**
+ * Closed 3D half-fruit skin dome. `column = 0` (`x = 0`) seals the inner cut
+ * spine at `z = cutZ`, the middle columns wrap around the back out to the full
+ * outer radius `point.radius`, and `column = segments` curves forward to seal
+ * directly onto the outer rim of `fleshFromProfile` (`x = point.radius * cutRatio, z = cutZ`).
+ */
+function halfDome(
+  profile: readonly ProfilePoint[],
+  segments: number,
+  cutZ: number,
+  cutRatio: number,
+): AuthoredMeshData {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const columns = segments + 1;
+  const lastRing = Math.max(1, profile.length - 1);
+  const backSplit = 0.65;
+
+  for (let ring = 0; ring < profile.length; ring += 1) {
+    const point = profile[ring];
+    const previous = profile[Math.max(0, ring - 1)];
+    const next = profile[Math.min(profile.length - 1, ring + 1)];
+    if (!point || !previous || !next) {
+      continue;
+    }
+    const normal = profileNormal(previous, next);
+    const v = ring / lastRing;
+    for (let column = 0; column <= segments; column += 1) {
+      const u = column / segments;
+      let x = 0;
+      let z = cutZ;
+      let nxFactor = 1;
+      let nzFactor = 0;
+      if (u <= backSplit) {
+        const t = u / backSplit;
+        const theta = t * (Math.PI * 0.5);
+        x = point.radius * Math.sin(theta);
+        z = cutZ * (1 - t) - point.radius * 0.42 * Math.sin(t * Math.PI);
+        nxFactor = Math.sin(theta);
+        nzFactor = -Math.cos(theta);
+      } else {
+        const s = (u - backSplit) / (1 - backSplit);
+        const phi = s * (Math.PI * 0.5);
+        const xRatio = 1 - (1 - cutRatio) * (1 - Math.cos(phi));
+        x = point.radius * xRatio;
+        z = cutZ * Math.sin(phi);
+        nxFactor = Math.cos(phi * 0.7);
+        nzFactor = Math.sin(phi * 0.7);
+      }
+      positions.push(x, point.y, z);
+      const rawNx = normal.radius * nxFactor;
+      const rawNy = normal.y;
+      const rawNz = normal.radius * nzFactor;
+      const nLen = Math.hypot(rawNx, rawNy, rawNz);
+      if (nLen > 0) {
+        normals.push(rawNx / nLen, rawNy / nLen, rawNz / nLen);
+      } else {
+        normals.push(1, 0, 0);
+      }
+      uvs.push(u * 0.5, v);
+    }
+  }
+
+  const rings = profile.length;
+  for (let ring = 0; ring < rings - 1; ring += 1) {
+    for (let column = 0; column < segments; column += 1) {
+      const a = ring * columns + column;
+      const b = a + 1;
+      const c = a + columns;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  return { positions, normals, uvs, indices };
+}
+
+/**
+ * Front-facing cut interior built from the fruit profile so its outer rim
+ * `(point.radius * cutRatio, point.y, z)` seals watertight against `halfDome`,
+ * leaving the outer 3D rind crescent (`cutRatio .. 1.0`) visible around the cut.
+ */
+function fleshFromProfile(
+  profile: readonly ProfilePoint[],
+  z: number,
+  cutRatio: number,
+): AuthoredMeshData {
   const positions = [0, 0, z];
   const normals = [0, 0, 1];
   const uvs = [0.5, 0.5];
   const indices: number[] = [];
-  for (let step = 0; step <= segments; step += 1) {
-    const angle = -Math.PI / 2 + (Math.PI * step) / segments;
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-    positions.push(cos * radius, sin * radius, z);
+  for (let ring = 0; ring < profile.length; ring += 1) {
+    const point = profile[ring];
+    if (!point) {
+      continue;
+    }
+    const rx = point.radius * cutRatio;
+    positions.push(rx, point.y, z);
     normals.push(0, 0, 1);
-    uvs.push(0.5 + 0.5 * cos, 0.5 + 0.5 * sin);
+    const angle = Math.atan2(point.y, point.radius);
+    uvs.push(0.5 + 0.5 * Math.cos(angle), 0.5 + 0.5 * Math.sin(angle));
   }
-  for (let step = 1; step <= segments; step += 1) {
+  const rimCount = profile.length;
+  for (let step = 1; step < rimCount; step += 1) {
     indices.push(0, step, step + 1);
   }
   return { positions, normals, uvs, indices };

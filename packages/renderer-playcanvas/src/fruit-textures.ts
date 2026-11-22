@@ -56,16 +56,19 @@ function buildAppleSkin(size: number): RgbaTextureData {
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y += 1) {
     const v = y / (size - 1);
-    const poleCrown = Math.max(0, 1 - Math.min(v, 1 - v) / 0.14);
+    const poleFade = Math.sin(v * Math.PI);
+    const poleCrown = Math.max(0, 1 - Math.min(v, 1 - v) / 0.12);
     for (let x = 0; x < size; x += 1) {
       const u = x / (size - 1);
-      const streakA = 0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 6 + Math.sin(v * Math.PI * 3) * 0.4);
-      const streakB = 0.5 + 0.5 * Math.cos(u * Math.PI * 2 * 13 - v * 2.2);
-      const goldenBlush = Math.max(0, streakA * 0.65 + streakB * 0.35 - 0.52);
+      // Broad, soft blush variation that fades smoothly to zero at both poles.
+      const blushWave =
+        (0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 2 + 0.6)) * 0.65 +
+        (0.5 + 0.5 * Math.cos(u * Math.PI * 2 * 3 - v * 1.4)) * 0.35;
+      const goldenBlush = Math.max(0, (blushWave - 0.5) * poleFade * poleFade);
 
-      const r = 205 + goldenBlush * 48 - poleCrown * 42;
-      const g = 28 + goldenBlush * 135 + poleCrown * 55;
-      const b = 34 + goldenBlush * 18 + poleCrown * 12;
+      const r = 212 + goldenBlush * 42 - poleCrown * 34;
+      const g = 28 + goldenBlush * 110 + poleCrown * 38;
+      const b = 34 + goldenBlush * 16 + poleCrown * 10;
       writePixel(data, (y * size + x) * 4, r, g, b, 255);
     }
   }
@@ -144,15 +147,15 @@ function buildCitrusSkin(size: number): RgbaTextureData {
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y += 1) {
     const v = y / (size - 1);
+    const poleFade = Math.sin(v * Math.PI);
+    const warmEquator = poleFade * 14;
     for (let x = 0; x < size; x += 1) {
       const u = x / (size - 1);
-      // Dimpled orange peel pattern.
-      const dimple =
-        Math.sin(u * Math.PI * 2 * 18) * Math.sin(v * Math.PI * 18) +
-        0.5 * Math.cos((u + v) * Math.PI * 2 * 11);
-      const r = 244 + dimple * 10;
-      const g = 128 + dimple * 16;
-      const b = 18 + Math.max(0, dimple) * 8;
+      // Smooth warm tangerine shading without visible grid cells.
+      const softGlow = Math.sin(u * Math.PI * 2 * 2 + v * 2.1) * poleFade * 5;
+      const r = 244 + warmEquator * 0.5 + softGlow;
+      const g = 122 + warmEquator + softGlow * 1.1;
+      const b = 16 + warmEquator * 0.25;
       writePixel(data, (y * size + x) * 4, r, g, b, 255);
     }
   }
@@ -201,15 +204,17 @@ function buildCitrusFlesh(size: number): RgbaTextureData {
 
 function buildMelonSkin(size: number): RgbaTextureData {
   const data = new Uint8Array(size * size * 4);
-  const stripeCount = 7;
+  const stripeCount = 6;
   for (let y = 0; y < size; y += 1) {
     const v = y / (size - 1);
-    const wave = 0.032 * Math.sin(v * Math.PI * 6);
+    const poleFade = Math.pow(Math.sin(v * Math.PI), 0.55);
+    const wave = 0.024 * Math.sin(v * Math.PI * 4);
     for (let x = 0; x < size; x += 1) {
       const u = x / (size - 1);
       const stripeWave = Math.sin((u + wave) * Math.PI * 2 * stripeCount);
-      // Smooth step between dark forest-green stripe and bright lime-green rind.
-      const t = Math.min(1, Math.max(0, 0.5 + stripeWave * 1.4));
+      // Smooth step between dark forest-green stripe and bright lime-green rind, softened at poles.
+      const rawT = Math.min(1, Math.max(0, 0.5 + stripeWave * 1.15));
+      const t = 0.35 * (1 - poleFade) + rawT * poleFade;
       const r = 26 * (1 - t) + 76 * t;
       const g = 108 * (1 - t) + 192 * t;
       const b = 38 * (1 - t) + 74 * t;
@@ -293,48 +298,52 @@ function buildJuiceSplatter(
 ): RgbaTextureData {
   const data = new Uint8Array(size * size * 4);
   const phase = phaseSeed * 1.3;
+  // Asymmetric slash droplets of varied sizes and distances.
   const droplets: readonly [number, number, number][] = [
-    [0.58 * Math.cos(0.4 + phase), 0.58 * Math.sin(0.4 + phase), 0.12],
-    [0.64 * Math.cos(1.5 + phase), 0.64 * Math.sin(1.5 + phase), 0.1],
-    [0.6 * Math.cos(2.6 + phase), 0.6 * Math.sin(2.6 + phase), 0.13],
-    [0.66 * Math.cos(3.8 + phase), 0.66 * Math.sin(3.8 + phase), 0.09],
-    [0.56 * Math.cos(4.9 + phase), 0.56 * Math.sin(4.9 + phase), 0.11],
-    [0.62 * Math.cos(5.7 + phase), 0.62 * Math.sin(5.7 + phase), 0.1],
+    [0.48 * Math.cos(0.18 + phase), 0.36 * Math.sin(0.18 + phase), 0.09],
+    [-0.54 * Math.cos(0.42 - phase), -0.32 * Math.sin(0.42 - phase), 0.075],
+    [0.68 * Math.cos(0.85 + phase), 0.52 * Math.sin(0.85 + phase), 0.055],
+    [-0.62 * Math.cos(1.9 + phase), 0.48 * Math.sin(1.9 + phase), 0.065],
+    [0.42 * Math.cos(2.75 + phase), -0.58 * Math.sin(2.75 + phase), 0.05],
+    [-0.72 * Math.cos(3.4 + phase), -0.44 * Math.sin(3.4 + phase), 0.045],
+    [0.76 * Math.cos(4.85 + phase), -0.38 * Math.sin(4.85 + phase), 0.04],
   ];
 
   for (let y = 0; y < size; y += 1) {
     const ny = (y / (size - 1) - 0.5) * 2;
     for (let x = 0; x < size; x += 1) {
       const nx = (x / (size - 1) - 0.5) * 2;
-      const radius = Math.hypot(nx, ny);
+      // Elongate splash core along the X (slash) axis so it reads as a directional burst.
+      const radius = Math.hypot(nx * 0.78, ny * 1.18);
       const angle = Math.atan2(ny, nx);
       const offset = (y * size + x) * 4;
 
       const lobeRadius =
-        0.44 +
-        0.1 * Math.sin(angle * 5 + phase) +
-        0.07 * Math.cos(angle * 3 - phase * 0.7) +
-        0.04 * Math.sin(angle * 9 + phase * 1.7);
+        0.34 +
+        0.08 * Math.cos(angle * 2 + phase * 0.5) +
+        0.05 * Math.sin(angle * 3 - phase) +
+        0.035 * Math.cos(angle * 7 + phase * 1.9);
 
       let alpha = 0;
       if (radius < lobeRadius) {
-        const edge = Math.min(1, (lobeRadius - radius) / 0.12);
-        alpha = edge * 0.82;
+        const edge = Math.min(1, (lobeRadius - radius) / 0.14);
+        alpha = edge * 0.76;
       }
 
       for (const [dx, dy, dr] of droplets) {
         const d = Math.hypot(nx - dx, ny - dy);
         if (d < dr) {
-          const dropAlpha = Math.min(1, (dr - d) / (dr * 0.45)) * 0.78;
+          const dropAlpha = Math.min(1, (dr - d) / (dr * 0.5)) * 0.72;
           alpha = Math.max(alpha, dropAlpha);
         }
       }
 
-      if (radius > 0.88) {
-        alpha *= Math.max(0, (0.96 - radius) / 0.08);
+      const rawRadius = Math.hypot(nx, ny);
+      if (rawRadius > 0.86) {
+        alpha *= Math.max(0, (0.95 - rawRadius) / 0.09);
       }
 
-      const highlight = Math.max(0, 1 - radius * 1.1) * 24;
+      const highlight = Math.max(0, 1 - radius * 1.2) * 22;
       writePixel(
         data,
         offset,
