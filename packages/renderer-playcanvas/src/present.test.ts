@@ -295,4 +295,31 @@ describe('presentPointer', () => {
   it('hides a non-finite tracked point', () => {
     expect(presentPointer(pointer({ position: { x: Number.POSITIVE_INFINITY, y: 0.2 } })).visible).toBe(false);
   });
+
+  it('smoothly leads a continuous tracked pointer across intermediate render frames and clamps lead distance', () => {
+    const sample = pointer({
+      processedTimestampMs: 100,
+      position: { x: 0.3, y: 0.5 },
+      velocity: { x: 0.002, y: 0 },
+      continuous: true,
+    });
+    const atRenderFrame = presentPointer(sample, 108);
+    expect(atRenderFrame.visible).toBe(true);
+    expect(atRenderFrame.position?.x).toBeCloseTo(0.316, 6);
+    expect(atRenderFrame.position?.y).toBeCloseTo(0.5, 6);
+
+    // Discontinuous sample does not extrapolate even when nowMs is ahead.
+    const discontinuous = presentPointer(
+      pointer({ processedTimestampMs: 100, position: { x: 0.3, y: 0.5 }, velocity: { x: 0.005, y: 0 }, continuous: false }),
+      112,
+    );
+    expect(discontinuous.position).toEqual({ x: 0.3, y: 0.5 });
+
+    // Extreme velocity clamps lead distance to 0.04 gameplay units.
+    const clamped = presentPointer(
+      pointer({ processedTimestampMs: 100, position: { x: 0.3, y: 0.5 }, velocity: { x: 0.1, y: 0 }, continuous: true }),
+      116,
+    );
+    expect(clamped.position?.x).toBeCloseTo(0.34, 6);
+  });
 });

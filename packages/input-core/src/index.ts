@@ -8,8 +8,10 @@ export {
 } from './derive-pointer';
 export type { NormalizedPointerObservation, PointerDeriveConfig } from './derive-pointer';
 export {
+  adaptiveAlpha,
   createExponentialPositionFilter,
   defaultExponentialFilterConfig,
+  liveAdaptiveFilterConfig,
 } from './exponential-filter';
 export type { ExponentialFilterConfig, NormalizedGameplayFilter } from './exponential-filter';
 export { createInputQualityTracker, inputAgeSampleCapacity } from './input-quality';

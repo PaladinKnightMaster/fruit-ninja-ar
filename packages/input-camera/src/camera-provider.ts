@@ -27,6 +27,7 @@ export interface CameraPointerProviderOptions {
   /** Set false to keep `start` from calling `getUserMedia`. */
   liveCamera?: boolean;
   debugPreview?: boolean;
+  idealFrameRate?: number;
   mediaDevices?: Pick<MediaDevices, 'getUserMedia'>;
   document?: Document;
   parent?: HTMLElement;
@@ -172,6 +173,7 @@ export function createCameraPointerProvider(
       const next = createCameraCapture({
         onFrame,
         debugPreview,
+        ...(options.idealFrameRate !== undefined ? { idealFrameRate: options.idealFrameRate } : {}),
         ...(options.mediaDevices ? { mediaDevices: options.mediaDevices } : {}),
         ...(options.document ? { document: options.document } : {}),
         ...(options.parent ? { parent: options.parent } : {}),
