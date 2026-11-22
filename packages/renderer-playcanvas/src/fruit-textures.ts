@@ -357,6 +357,74 @@ function buildJuiceSplatter(
   return { width: size, height: size, data };
 }
 
+/**
+ * Procedural dark-walnut wooden dojo board with horizontal timber planks,
+ * wood-grain rings, and a soft vignette. Stays under RGB (75, 50, 34) so bright
+ * fruit and juice splatters retain high contrast.
+ */
+export function authoredDojoWoodTexture(size = 256): RgbaTextureData {
+  const safeSize = Number.isInteger(size) && size >= 16 ? size : 256;
+  const data = new Uint8Array(safeSize * safeSize * 4);
+  const plankCount = 4;
+  for (let y = 0; y < safeSize; y += 1) {
+    const v = y / (safeSize - 1);
+    const plankPos = v * plankCount;
+    const plankIndex = Math.min(plankCount - 1, Math.floor(plankPos));
+    const plankLocalV = plankPos - plankIndex;
+    const seamDist = Math.min(plankLocalV, 1 - plankLocalV);
+    const seamShade = seamDist < 0.028 ? 0.42 + (seamDist / 0.028) * 0.58 : 1;
+    const plankPhase = plankIndex * 1.7 + 0.5;
+    const plankTone = 1 + (plankIndex % 2 === 0 ? 0.06 : -0.05);
+
+    for (let x = 0; x < safeSize; x += 1) {
+      const u = x / (safeSize - 1);
+      const grainWave =
+        Math.sin(
+          (plankLocalV * 18 + Math.sin(u * Math.PI * 2.5 + plankPhase) * 1.4) * Math.PI * 2,
+        ) *
+          0.5 +
+        0.5;
+      const fineFiber = 0.5 + 0.5 * Math.sin((plankLocalV * 54 + u * 6 + plankPhase) * Math.PI * 2);
+      const vignette = Math.max(0.58, 1 - Math.hypot(u - 0.5, v - 0.5) * 0.46);
+      const shade = seamShade * vignette * plankTone;
+
+      const r = (54 + grainWave * 16 + fineFiber * 6) * shade;
+      const g = (33 + grainWave * 10 + fineFiber * 4) * shade;
+      const b = (20 + grainWave * 6 + fineFiber * 2) * shade;
+      writePixel(data, (y * safeSize + x) * 4, r, g, b, 255);
+    }
+  }
+  return { width: safeSize, height: safeSize, data };
+}
+
+/**
+ * Radial glowing blade texture: bright white-hot core with a feathered outer
+ * aura and zero alpha at the circular rim so stretched segments fuse smoothly.
+ */
+export function authoredBladeGlowTexture(size = 128): RgbaTextureData {
+  const safeSize = Number.isInteger(size) && size >= 16 ? size : 128;
+  const data = new Uint8Array(safeSize * safeSize * 4);
+  for (let y = 0; y < safeSize; y += 1) {
+    const ny = (y / (safeSize - 1) - 0.5) * 2;
+    for (let x = 0; x < safeSize; x += 1) {
+      const nx = (x / (safeSize - 1) - 0.5) * 2;
+      const radius = Math.hypot(nx, ny);
+      const offset = (y * safeSize + x) * 4;
+      if (radius >= 1) {
+        writePixel(data, offset, 0, 0, 0, 0);
+        continue;
+      }
+      const core = Math.pow(Math.max(0, 1 - radius / 0.55), 1.4);
+      const aura = Math.pow(Math.max(0, 1 - radius), 1.85);
+      const r = 175 + core * 80;
+      const g = 232 + core * 23;
+      const b = 255;
+      writePixel(data, offset, r, g, b, aura * 255);
+    }
+  }
+  return { width: safeSize, height: safeSize, data };
+}
+
 function writePixel(
   buffer: Uint8Array,
   offset: number,

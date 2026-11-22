@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest';
+import type { GameEvent } from '@camera-slice/contracts';
+import { createSliceAudio, sliceSoundProfile } from './slice-audio';
+
+function slicedEvent(fruitId: string, slashSpeed = 0.002): GameEvent {
+  return {
+    type: 'fruit-sliced',
+    payload: {
+      fruitId,
+      timestampMs: 100,
+      hitPoint: { x: 0.5, y: 0.5 },
+      slashDirection: { x: 1, y: 0 },
+      slashSpeed,
+    },
+  };
+}
+
+describe('sliceSoundProfile', () => {
+  it('produces distinct acoustic profiles for apple, citrus, and watermelon', () => {
+    // fruitKindIndex('a') = 97 % 3 = 1 (citrus)
+    // fruitKindIndex('b') = 98 % 3 = 2 (melon)
+    // fruitKindIndex('c') = 99 % 3 = 0 (apple)
+    const apple = sliceSoundProfile('c', 0.00173, 0);
+    const citrus = sliceSoundProfile('a', 0.00173, 0);
+    const melon = sliceSoundProfile('b', 0.00173, 0);
+
+    expect(apple.kind).toBe(0);
+    expect(citrus.kind).toBe(1);
+    expect(melon.kind).toBe(2);
+
+    // Apple is the crispest/highest body pitch; melon is the deepest/longest squish.
+    expect(apple.bodyStartHz).toBeGreaterThan(citrus.bodyStartHz);
+    expect(citrus.bodyStartHz).toBeGreaterThan(melon.bodyStartHz);
+    expect(melon.durationSeconds).toBeGreaterThan(apple.durationSeconds);
+  });
+
+  it('increases brightness and peak gain for faster slashes and steps up combo chimes', () => {
+    const soft = sliceSoundProfile('c', 0.001, 0);
+    const hard = sliceSoundProfile('c', 0.005, 0);
+    expect(hard.splashCutoffStartHz).toBeGreaterThan(soft.splashCutoffStartHz);
+    expect(hard.peakGain).toBeGreaterThan(soft.peakGain);
+
+    const step0 = sliceSoundProfile('c', 0.002, 0);
+    const step1 = sliceSoundProfile('c', 0.002, 1);
+    const step3 = sliceSoundProfile('c', 0.002, 3);
+    expect(step1.chimeHz).toBeGreaterThan(step0.chimeHz);
+    expect(step3.chimeHz).toBeGreaterThan(step1.chimeHz);
+  });
+});
+
+describe('createSliceAudio', () => {
+  it('layers body, splash filter, and combo chime oscillators within maxVoices', () => {
+    const startedFrequencies: number[] = [];
+    const endedCallbacks: (() => void)[] = [];
+    let currentTime = 1.0;
+
+    const fakeCtx = {
+      state: 'running',
+      sampleRate: 44100,
+      get currentTime() {
+        return currentTime;
+      },
+      destination: {},
+      createBuffer: (_channels: number, length: number) => ({
+        getChannelData: () => new Float32Array(length),
+      }),
+      createBufferSource: () => ({
+        buffer: null,
+        connect: () => undefined,
+        start: () => undefined,
+        stop: () => undefined,
+        disconnect: () => undefined,
+      }),
+      createBiquadFilter: () => ({
+        type: 'bandpass',
+        Q: { setValueAtTime: () => undefined },
+        frequency: {
+          setValueAtTime: () => undefined,
+          exponentialRampToValueAtTime: () => undefined,
+        },
+        connect: () => undefined,
+        disconnect: () => undefined,
+      }),
+      createGain: () => ({
+        gain: {
+          setValueAtTime: () => undefined,
+          exponentialRampToValueAtTime: () => undefined,
+        },
+        connect: () => undefined,
+        disconnect: () => undefined,
+      }),
+      createOscillator: () => {
+        const osc = {
+          type: 'triangle',
+          frequency: {
+            setValueAtTime: (freq: number) => {
+              startedFrequencies.push(freq);
+            },
+            exponentialRampToValueAtTime: () => undefined,
+          },
+          onended: null as (() => void) | null,
+          connect: () => undefined,
+          start: () => undefined,
+          stop: () => {
+            if (osc.onended) {
+              endedCallbacks.push(osc.onended);
+            }
+          },
+          disconnect: () => undefined,
+        };
+        return osc;
+      },
+      resume: () => Promise.resolve(),
+      close: () => Promise.resolve(),
+    } as unknown as AudioContext;
+
+    const audio = createSliceAudio(() => fakeCtx);
+    audio.playEvents([
+      { type: 'fruit-missed', fruitId: 'm-1' },
+      slicedEvent('c', 0.002),
+      slicedEvent('a', 0.003),
+    ]);
+
+    // First slice starts 1 oscillator (body); second slice within combo window starts 2 (body + combo chime).
+    expect(startedFrequencies).toHaveLength(3);
+    expect(endedCallbacks).toHaveLength(2);
+
+    // Release voices and advance past combo window.
+    for (const cb of endedCallbacks) {
+      cb();
+    }
+    currentTime = 5.0;
+    audio.playEvents([slicedEvent('b', 0.002)]);
+    expect(startedFrequencies).toHaveLength(4);
+    audio.dispose();
+  });
+});
