@@ -10,6 +10,17 @@ export default defineConfig({
   build: {
     outDir: '../../dist/web',
     emptyOutDir: true,
+    chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/playcanvas')) {
+            return 'playcanvas';
+          }
+          return undefined;
+        },
+      },
+    },
   },
   worker: {
     format: 'es',

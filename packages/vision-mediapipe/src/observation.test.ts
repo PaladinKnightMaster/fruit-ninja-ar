@@ -134,7 +134,7 @@ describe('observationFromHandResult', () => {
     for (const malformed of [null, '0.09']) {
       const landmarks = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.9 }));
       const world = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0, visibility: 0.9 }));
-      world[9] = { x: malformed, y: 0.09, z: 0, visibility: 0.9 };
+      world[9] = { x: malformed as unknown as number, y: 0.09, z: 0, visibility: 0.9 };
 
       const observation = observationFromHandResult(
         {

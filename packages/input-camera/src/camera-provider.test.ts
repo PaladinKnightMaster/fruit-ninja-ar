@@ -325,7 +325,7 @@ interface FakeVideo {
   cancelVideoFrameCallback(handle: number): void;
 }
 
-function fakeVideo(): HTMLVideoElement {
+function fakeVideo(): HTMLVideoElement & FakeVideo {
   const video: FakeVideo = {
     muted: false,
     autoplay: false,
@@ -353,7 +353,7 @@ function fakeVideo(): HTMLVideoElement {
     },
     cancelVideoFrameCallback() {},
   };
-  return video as unknown as HTMLVideoElement;
+  return video as unknown as HTMLVideoElement & FakeVideo;
 }
 
 function fakeParent(): HTMLElement {
