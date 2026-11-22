@@ -11,9 +11,24 @@ export type RoundEndReason = 'manual' | 'strikes' | 'time-up';
 export interface RoundResultsOptions {
   bestCombo?: number;
   comboBonusScore?: number;
+  missedFruits?: number;
   endReason?: RoundEndReason;
   bestScore?: number;
   isNewBest?: boolean;
+}
+
+/**
+ * Pure accuracy percentage (`0..100`) across resolved fruits, or `null` when
+ * no fruits were sliced or missed yet.
+ */
+export function roundAccuracyPercent(sliced: number, missed: number): number | null {
+  const safeSliced = Number.isFinite(sliced) && sliced > 0 ? Math.trunc(sliced) : 0;
+  const safeMissed = Number.isFinite(missed) && missed > 0 ? Math.trunc(missed) : 0;
+  const total = safeSliced + safeMissed;
+  if (total <= 0) {
+    return null;
+  }
+  return Math.round((safeSliced / total) * 100);
 }
 
 /** Results copy. `score` is the sliced-fruit count; `comboBonusScore` adds multi-slice bonus points. */
@@ -50,6 +65,13 @@ export function resultsSummary(
   const totalScore = sliced + comboBonus;
   if (comboBonus > 0) {
     parts.push(`Combo bonus: +${comboBonus} (${totalScore} pts).`);
+  }
+
+  if (options.missedFruits !== undefined) {
+    const accuracy = roundAccuracyPercent(sliced, options.missedFruits);
+    if (accuracy !== null) {
+      parts.push(`Accuracy: ${accuracy}%.`);
+    }
   }
 
   const bestScore =

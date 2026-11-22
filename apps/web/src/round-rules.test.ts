@@ -53,10 +53,23 @@ describe('round rules tracker', () => {
 
     const midRound = tracker.advance([], 30_500);
     expect(midRound.remainingMs).toBe(30_000);
+    expect(midRound.blitzActive).toBe(false);
+    expect(midRound.blitzEntered).toBe(false);
     expect(midRound.shouldEndRound).toBe(false);
+
+    // Entering the final 20 seconds activates Final Blitz once.
+    const blitzStart = tracker.advance([], 40_500);
+    expect(blitzStart.remainingMs).toBe(20_000);
+    expect(blitzStart.blitzActive).toBe(true);
+    expect(blitzStart.blitzEntered).toBe(true);
+
+    const blitzContinue = tracker.advance([], 45_500);
+    expect(blitzContinue.blitzActive).toBe(true);
+    expect(blitzContinue.blitzEntered).toBe(false);
 
     const expired = tracker.advance([], 500 + defaultRoundDurationMs);
     expect(expired.remainingMs).toBe(0);
+    expect(expired.blitzActive).toBe(false);
     expect(expired.shouldEndRound).toBe(true);
     expect(expired.endReason).toBe('time-up');
   });

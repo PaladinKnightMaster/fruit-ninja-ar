@@ -106,5 +106,9 @@ describe('slice callout tracker', () => {
     const withStrike = tracker.noteStrike(550, 1, 3);
     expect(withStrike.callouts.at(-1)?.kind).toBe('miss');
     expect(withStrike.callouts.at(-1)?.label).toBe('✕ 1/3');
+
+    const withBlitz = tracker.noteBlitz(580);
+    expect(withBlitz.callouts.at(-1)?.kind).toBe('combo');
+    expect(withBlitz.callouts.at(-1)?.label).toBe('FINAL BLITZ!');
   });
 });

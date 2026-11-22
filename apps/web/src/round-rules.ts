@@ -16,6 +16,9 @@ export const defaultStrikeCooldownMs = 350;
 /** Grace window when waiting for initial camera hand acquisition. */
 export const cameraWarmupGraceMs = 4_000;
 
+/** Final 20 seconds of a 60s round trigger the Final Blitz wave phase. */
+export const defaultBlitzRemainingMs = 20_000;
+
 /** LocalStorage key for persistent personal-best score. */
 export const bestScoreStorageKey = 'camera-slice.best-score.v1';
 
@@ -40,6 +43,8 @@ export interface RoundRulesSnapshot {
   readonly remainingMs: number;
   readonly roundDurationMs: number;
   readonly timerActive: boolean;
+  readonly blitzActive: boolean;
+  readonly blitzEntered: boolean;
   readonly shouldEndRound: boolean;
   readonly endReason: RoundEndReason | null;
 }
@@ -61,6 +66,8 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
 
   let strikes = 0;
   let strikeAdded = false;
+  let blitzEntered = false;
+  let blitzAnnounced = false;
   let totalMissedFruits = 0;
   let roundStartedAtMs = 0;
   let activeStartedAtMs: number | null = 0;
@@ -78,6 +85,9 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
 
   function buildSnapshot(nowMs: number, autoEndEnabled: boolean): RoundRulesSnapshot {
     const remainingMs = computeRemainingMs(nowMs);
+    const timerActive = activeStartedAtMs !== null;
+    const blitzThresholdMs = Math.min(defaultBlitzRemainingMs, Math.floor(roundDurationMs * 0.35));
+    const blitzActive = timerActive && remainingMs > 0 && remainingMs <= blitzThresholdMs;
     const shouldEndRound = autoEndEnabled && endReason !== null;
     return {
       strikes,
@@ -86,7 +96,9 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
       totalMissedFruits,
       remainingMs,
       roundDurationMs,
-      timerActive: activeStartedAtMs !== null,
+      timerActive,
+      blitzActive,
+      blitzEntered,
       shouldEndRound,
       endReason,
     };
@@ -97,6 +109,8 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
       const safeNow = Number.isFinite(nowMs) ? nowMs : 0;
       strikes = 0;
       strikeAdded = false;
+      blitzEntered = false;
+      blitzAnnounced = false;
       totalMissedFruits = 0;
       roundStartedAtMs = safeNow;
       activeStartedAtMs = options?.waitForTracking ? null : safeNow;
@@ -113,6 +127,7 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
       const safeNow = Number.isFinite(nowMs) ? nowMs : lastNowMs;
       lastNowMs = safeNow;
       strikeAdded = false;
+      blitzEntered = false;
       const autoEndEnabled = options?.autoEndEnabled ?? true;
 
       if (
@@ -136,6 +151,11 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
         }
 
         const remainingMs = computeRemainingMs(safeNow);
+        const blitzThresholdMs = Math.min(defaultBlitzRemainingMs, Math.floor(roundDurationMs * 0.35));
+        if (!blitzAnnounced && remainingMs > 0 && remainingMs <= blitzThresholdMs) {
+          blitzAnnounced = true;
+          blitzEntered = true;
+        }
         if (endReason === null) {
           if (strikes >= maxStrikes) {
             endReason = 'strikes';
@@ -248,11 +268,17 @@ export function mountRoundStatusHud(parent: HTMLElement, maxStrikes = defaultMax
   bestNode.id = 'best-score-badge';
   bestNode.hidden = true;
 
-  container.append(timerNode, strikesNode, bestNode);
+  const blitzNode = document.createElement('span');
+  blitzNode.id = 'blitz-badge';
+  blitzNode.textContent = 'BLITZ';
+  blitzNode.hidden = true;
+
+  container.append(timerNode, strikesNode, blitzNode, bestNode);
   parent.append(container);
 
   let lastClockText = '';
   let lastUrgent = false;
+  let lastBlitz = false;
   let lastStrikes = -1;
   let lastBest = -1;
 
@@ -271,6 +297,10 @@ export function mountRoundStatusHud(parent: HTMLElement, maxStrikes = defaultMax
         } else {
           delete timerNode.dataset['urgent'];
         }
+      }
+      if (snapshot.blitzActive !== lastBlitz) {
+        lastBlitz = snapshot.blitzActive;
+        blitzNode.hidden = !snapshot.blitzActive;
       }
 
       if (snapshot.strikes !== lastStrikes) {

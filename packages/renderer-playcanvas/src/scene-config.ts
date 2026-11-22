@@ -254,9 +254,42 @@ export const pooledVisualSlots: readonly string[] = Object.freeze([
 
 export const backgroundColor = { r: 0.08, g: 0.09, b: 0.11 } as const;
 export const pointerColor = { r: 0.93, g: 0.95, b: 0.98 } as const;
+export const comboPointerColor = { r: 1, g: 0.9, b: 0.36 } as const;
 export const trailColor = { r: 0.86, g: 0.93, b: 1 } as const;
+export const comboTrailColor = { r: 1, g: 0.78, b: 0.18 } as const;
 export const flashColor = { r: 1, g: 0.94, b: 0.62 } as const;
 export const sparkColor = { r: 1, g: 0.78, b: 0.28 } as const;
+
+export interface BladePaletteState {
+  comboActive: boolean;
+  trailColor: { readonly r: number; readonly g: number; readonly b: number };
+  pointerColor: { readonly r: number; readonly g: number; readonly b: number };
+  widthBoost: number;
+}
+
+/**
+ * Pure presentation helper mapping the active combo streak (`0..N`) to the
+ * blade ribbon and pointer palette. At `comboStreak >= 2`, the blade shifts
+ * from ice-cyan to fiery golden-amber and gains a subtle width boost.
+ */
+export function bladePaletteForStreak(comboStreak = 0): BladePaletteState {
+  const safeStreak =
+    Number.isFinite(comboStreak) && comboStreak >= 2 ? Math.min(6, Math.trunc(comboStreak)) : 0;
+  if (safeStreak >= 2) {
+    return {
+      comboActive: true,
+      trailColor: comboTrailColor,
+      pointerColor: comboPointerColor,
+      widthBoost: 1 + (safeStreak - 1) * 0.06,
+    };
+  }
+  return {
+    comboActive: false,
+    trailColor,
+    pointerColor,
+    widthBoost: 1,
+  };
+}
 
 /** Per-fruit juice droplet colors matching apple, citrus, watermelon, mango, and plum. */
 export const fruitJuiceColors = [
