@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { defaultSimulationConfig } from './config';
 import { integrateFruitMotion } from './kinematics';
 import { SeededRandomSource } from './random';
-import { buildWaveMotionGraph, solveLaunchVelocityForApex } from './wave-motion';
+import {
+  buildWaveMotionGraph,
+  solveLaunchVelocityForApex,
+  wavePacingForElapsedMs,
+} from './wave-motion';
 import type { WavePatternKind } from './wave-motion';
 
 describe('wave motion graph', () => {
@@ -90,5 +94,21 @@ describe('wave motion graph', () => {
 
     expect(multiWavesChecked).toBeGreaterThan(10);
     expect(patternsSeen.size).toBe(3);
+  });
+
+  it('escalates wave cadence and multi-fruit probability across opening, mid, and blitz phases', () => {
+    const opening = wavePacingForElapsedMs(0);
+    const mid = wavePacingForElapsedMs(20_000);
+    const blitz = wavePacingForElapsedMs(45_000);
+
+    expect(opening.phase).toBe('opening');
+    expect(mid.phase).toBe('mid');
+    expect(blitz.phase).toBe('blitz');
+
+    expect(mid.intervalScale).toBeLessThan(opening.intervalScale);
+    expect(blitz.intervalScale).toBeLessThan(mid.intervalScale);
+
+    expect(mid.singleThreshold).toBeLessThan(opening.singleThreshold);
+    expect(blitz.singleThreshold).toBeLessThan(mid.singleThreshold);
   });
 });

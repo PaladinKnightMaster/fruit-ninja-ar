@@ -22,33 +22,38 @@ function slicedEvent(fruitId: string, slashSpeed = 0.002): GameEvent {
 }
 
 describe('sliceSoundProfile', () => {
-  it('produces distinct acoustic profiles for apple, citrus, and watermelon', () => {
-    // fruitKindIndex('a') = 97 % 3 = 1 (citrus)
-    // fruitKindIndex('b') = 98 % 3 = 2 (melon)
-    // fruitKindIndex('c') = 99 % 3 = 0 (apple)
-    const apple = sliceSoundProfile('c', 0.00173, 0);
-    const citrus = sliceSoundProfile('a', 0.00173, 0);
-    const melon = sliceSoundProfile('b', 0.00173, 0);
+  it('produces distinct acoustic profiles across all five fruit species', () => {
+    // 'd' (100 % 5 = 0: apple), 'e' (101 % 5 = 1: citrus), 'f' (102 % 5 = 2: melon),
+    // 'g' (103 % 5 = 3: mango), 'h' (104 % 5 = 4: plum)
+    const apple = sliceSoundProfile('d', 0.00173, 0);
+    const citrus = sliceSoundProfile('e', 0.00173, 0);
+    const melon = sliceSoundProfile('f', 0.00173, 0);
+    const mango = sliceSoundProfile('g', 0.00173, 0);
+    const plum = sliceSoundProfile('h', 0.00173, 0);
 
     expect(apple.kind).toBe(0);
     expect(citrus.kind).toBe(1);
     expect(melon.kind).toBe(2);
+    expect(mango.kind).toBe(3);
+    expect(plum.kind).toBe(4);
 
     // Apple is the crispest/highest body pitch; melon is the deepest/longest squish.
-    expect(apple.bodyStartHz).toBeGreaterThan(citrus.bodyStartHz);
-    expect(citrus.bodyStartHz).toBeGreaterThan(melon.bodyStartHz);
+    expect(apple.bodyStartHz).toBeGreaterThan(plum.bodyStartHz);
+    expect(plum.bodyStartHz).toBeGreaterThan(citrus.bodyStartHz);
+    expect(citrus.bodyStartHz).toBeGreaterThan(mango.bodyStartHz);
+    expect(mango.bodyStartHz).toBeGreaterThan(melon.bodyStartHz);
     expect(melon.durationSeconds).toBeGreaterThan(apple.durationSeconds);
   });
 
   it('increases brightness and peak gain for faster slashes and steps up combo chimes', () => {
-    const soft = sliceSoundProfile('c', 0.001, 0);
-    const hard = sliceSoundProfile('c', 0.005, 0);
+    const soft = sliceSoundProfile('d', 0.001, 0);
+    const hard = sliceSoundProfile('d', 0.005, 0);
     expect(hard.splashCutoffStartHz).toBeGreaterThan(soft.splashCutoffStartHz);
     expect(hard.peakGain).toBeGreaterThan(soft.peakGain);
 
-    const step0 = sliceSoundProfile('c', 0.002, 0);
-    const step1 = sliceSoundProfile('c', 0.002, 1);
-    const step3 = sliceSoundProfile('c', 0.002, 3);
+    const step0 = sliceSoundProfile('d', 0.002, 0);
+    const step1 = sliceSoundProfile('d', 0.002, 1);
+    const step3 = sliceSoundProfile('d', 0.002, 3);
     expect(step1.chimeHz).toBeGreaterThan(step0.chimeHz);
     expect(step3.chimeHz).toBeGreaterThan(step1.chimeHz);
   });
