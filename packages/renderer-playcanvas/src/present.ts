@@ -221,19 +221,48 @@ export function presentHitFeedback(
   return next;
 }
 
+const maxVisualLeadMs = 18;
+const maxVisualLeadDistance = 0.04;
+
 /**
  * Pointer marker shared by mouse and camera samples.
  * Lost tracking hides it.
  * A discontinuous sample still shows the current point and never a connecting stroke.
- * This marker is not the camera image.
+ * When `nowMs` is provided on intermediate high-refresh render frames between
+ * camera samples, a continuous tracked pointer smoothly leads along its
+ * measured velocity (`<= 18 ms`, clamped to `0.04` gameplay units) for display
+ * only without mutating `PointerState` or authoritative collision.
  */
-export function presentPointer(pointer: PointerState | null): PointerVisual {
+export function presentPointer(pointer: PointerState | null, nowMs?: number): PointerVisual {
   if (!pointer || pointer.trackingState !== 'tracked' || !isFiniteVec(pointer.position)) {
     return hiddenPointerVisual;
   }
+  let x = pointer.position.x;
+  let y = pointer.position.y;
+  if (
+    nowMs !== undefined &&
+    Number.isFinite(nowMs) &&
+    Number.isFinite(pointer.processedTimestampMs) &&
+    pointer.continuous &&
+    isFiniteVec(pointer.velocity)
+  ) {
+    const leadMs = Math.max(0, Math.min(maxVisualLeadMs, nowMs - pointer.processedTimestampMs));
+    if (leadMs > 0) {
+      let dx = pointer.velocity.x * leadMs;
+      let dy = pointer.velocity.y * leadMs;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxVisualLeadDistance) {
+        const scale = maxVisualLeadDistance / dist;
+        dx *= scale;
+        dy *= scale;
+      }
+      x = Math.max(0, Math.min(1, x + dx));
+      y = Math.max(0, Math.min(1, y + dy));
+    }
+  }
   return {
     visible: true,
-    position: { x: pointer.position.x, y: pointer.position.y },
+    position: { x, y },
   };
 }
 

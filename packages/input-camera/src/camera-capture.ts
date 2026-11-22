@@ -21,7 +21,14 @@ const IDEAL_FRAME_HEIGHT = 720;
  * recording shell stores the size the browser actually granted, so a refused
  * request shows up in the session file instead of passing as applied.
  */
-export function captureVideoConstraints(): MediaTrackConstraints {
+export function captureVideoConstraints(idealFrameRate?: number): MediaTrackConstraints {
+  if (idealFrameRate !== undefined && Number.isFinite(idealFrameRate) && idealFrameRate > 0) {
+    return {
+      width: { ideal: IDEAL_FRAME_WIDTH },
+      height: { ideal: IDEAL_FRAME_HEIGHT },
+      frameRate: { ideal: Math.trunc(idealFrameRate) },
+    };
+  }
   return {
     width: { ideal: IDEAL_FRAME_WIDTH },
     height: { ideal: IDEAL_FRAME_HEIGHT },
@@ -91,6 +98,7 @@ export interface CameraCaptureOptions {
    * so this controls nothing. It is retained so existing callers keep working.
    */
   debugPreview?: boolean;
+  idealFrameRate?: number;
   mediaDevices?: Pick<MediaDevices, 'getUserMedia'>;
   document?: Document;
   parent?: HTMLElement;
@@ -351,7 +359,7 @@ export function createCameraCapture(options: CameraCaptureOptions): CameraCaptur
           audio: false,
           video: {
             facingMode: { ideal: 'user' },
-            ...captureVideoConstraints(),
+            ...captureVideoConstraints(options.idealFrameRate),
           },
         });
       } catch (error) {

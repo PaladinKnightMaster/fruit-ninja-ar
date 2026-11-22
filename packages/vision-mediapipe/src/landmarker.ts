@@ -11,10 +11,13 @@ export const TASKS_VISION_WASM_BASE =
 export const HAND_LANDMARKER_MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 
+export type HandDetectorDelegate = 'GPU' | 'CPU';
+
 export interface HandDetectorOptions {
   modelAssetPath?: string;
   wasmBaseUrl?: string;
   minConfidence?: number;
+  preferredDelegate?: HandDetectorDelegate;
 }
 
 /**
@@ -23,44 +26,92 @@ export interface HandDetectorOptions {
  * VIDEO mode requires that. The observation still carries `sourceTimestampMs`.
  */
 export interface HandDetector {
+  readonly delegate?: HandDetectorDelegate;
   detect(image: ImageSource, sourceTimestampMs: number): VisionObservation;
   close(): void;
 }
 
+export interface HandLandmarkerLike {
+  detectForVideo(image: ImageSource, timestampMs: number): unknown;
+  close(): void;
+}
+
+export interface VisionTasksRuntime {
+  FilesetResolver: {
+    forVisionTasks(wasmBaseUrl: string): Promise<unknown>;
+  };
+  HandLandmarker: {
+    createFromOptions(fileset: unknown, options: Record<string, unknown>): Promise<HandLandmarkerLike>;
+  };
+}
+
 /**
- * Load the one-hand landmarker on the CPU delegate.
- * The game canvas already owns a WebGL context, so this spike does not create
- * a second GPU delegate canvas.
+ * Load the one-hand landmarker, preferring the GPU delegate (WebGL2 OffscreenCanvas
+ * in the vision worker) and automatically falling back to the CPU delegate when
+ * GPU initialization is unavailable in the current browser/environment.
  */
-export async function createHandDetector(options: HandDetectorOptions = {}): Promise<HandDetector> {
+export async function createHandDetector(
+  options: HandDetectorOptions = {},
+  loadRuntime?: () => Promise<VisionTasksRuntime>,
+): Promise<HandDetector> {
   const minConfidence = options.minConfidence ?? 0.5;
   if (!Number.isFinite(minConfidence)) {
     throw new VisionAdapterError('model-load-failed', 'Hand tracking confidence is not finite.');
   }
+  const preferredDelegate: HandDetectorDelegate = options.preferredDelegate ?? 'GPU';
+  const candidateDelegates: readonly HandDetectorDelegate[] =
+    preferredDelegate === 'GPU' ? ['GPU', 'CPU'] : ['CPU'];
+
   try {
-    const tasks = await import('@mediapipe/tasks-vision');
+    const tasks = loadRuntime
+      ? await loadRuntime()
+      : ((await import('@mediapipe/tasks-vision')) as unknown as VisionTasksRuntime);
     const fileset = await tasks.FilesetResolver.forVisionTasks(
       options.wasmBaseUrl ?? TASKS_VISION_WASM_BASE,
     );
-    const landmarker = await tasks.HandLandmarker.createFromOptions(fileset, {
-      baseOptions: {
-        modelAssetPath: options.modelAssetPath ?? HAND_LANDMARKER_MODEL_URL,
-        delegate: 'CPU',
-      },
-      runningMode: 'VIDEO',
-      numHands: 1,
-      minHandDetectionConfidence: minConfidence,
-      minHandPresenceConfidence: minConfidence,
-      minTrackingConfidence: minConfidence,
-    });
+    const modelAssetPath = options.modelAssetPath ?? HAND_LANDMARKER_MODEL_URL;
+
+    let landmarker: HandLandmarkerLike | null = null;
+    let chosenDelegate: HandDetectorDelegate = 'CPU';
+    let lastError: unknown = null;
+
+    for (const delegate of candidateDelegates) {
+      try {
+        landmarker = await tasks.HandLandmarker.createFromOptions(fileset, {
+          baseOptions: {
+            modelAssetPath,
+            delegate,
+          },
+          runningMode: 'VIDEO',
+          numHands: 1,
+          minHandDetectionConfidence: minConfidence,
+          minHandPresenceConfidence: minConfidence,
+          minTrackingConfidence: minConfidence,
+        });
+        chosenDelegate = delegate;
+        break;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+
+    if (!landmarker) {
+      throw lastError ?? new Error('HandLandmarker initialization failed.');
+    }
+
+    const activeLandmarker = landmarker;
     let lastDetectMs = Number.NEGATIVE_INFINITY;
     return {
+      delegate: chosenDelegate,
       detect(image: ImageSource, sourceTimestampMs: number): VisionObservation {
         const detectMs = sourceTimestampMs > lastDetectMs ? sourceTimestampMs : lastDetectMs + 1;
         lastDetectMs = detectMs;
         try {
-          const result = landmarker.detectForVideo(image, detectMs);
-          return observationFromHandResult(result, sourceTimestampMs);
+          const result = activeLandmarker.detectForVideo(image, detectMs);
+          return observationFromHandResult(
+            result as Parameters<typeof observationFromHandResult>[0],
+            sourceTimestampMs,
+          );
         } catch (error) {
           if (error instanceof VisionAdapterError) {
             throw error;
@@ -71,7 +122,7 @@ export async function createHandDetector(options: HandDetectorOptions = {}): Pro
         }
       },
       close(): void {
-        landmarker.close();
+        activeLandmarker.close();
       },
     };
   } catch (error) {

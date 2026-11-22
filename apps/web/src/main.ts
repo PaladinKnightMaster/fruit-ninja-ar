@@ -7,6 +7,7 @@ import {
 import type { PlayableSession } from '@camera-slice/game-core';
 import { cameraErrorMessage, createCameraPointerProvider } from '@camera-slice/input-camera';
 import type { CameraPointerProvider } from '@camera-slice/input-camera';
+import { liveAdaptiveFilterConfig } from '@camera-slice/input-core';
 import { createMousePointerProvider, mouseTargetFromElement } from '@camera-slice/input-mouse';
 import { createFreshPointerGate, createMinimalMouseScene } from '@camera-slice/renderer-playcanvas';
 import type { FreshPointerGate, MinimalMouseScene, SceneFrame } from '@camera-slice/renderer-playcanvas';
@@ -604,6 +605,8 @@ async function enableCamera(
   const camera = createCameraPointerProvider({
     tracking: defaultGameConfig.tracking,
     minSpeed: defaultGameConfig.slash.minSpeed,
+    filter: liveAdaptiveFilterConfig,
+    idealFrameRate: 60,
     debugPreview,
     // Only supply the parent in dev. In production there is no wrapper, and
     // passing null would be a change of behaviour rather than a default.

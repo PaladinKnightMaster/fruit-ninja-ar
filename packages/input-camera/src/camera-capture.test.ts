@@ -43,6 +43,11 @@ describe('camera capture', () => {
   it('requests 1280x720 for inference quality at a seated distance', () => {
     const constraints = captureVideoConstraints();
     expect(constraints).toEqual({ width: { ideal: 1280 }, height: { ideal: 720 } });
+    expect(captureVideoConstraints(60)).toEqual({
+      width: { ideal: 1280 },
+      height: { ideal: 720 },
+      frameRate: { ideal: 60 },
+    });
   });
 
   it('keeps the size an ideal request so the browser may still grant less', () => {

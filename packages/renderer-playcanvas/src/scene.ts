@@ -364,7 +364,7 @@ export async function createMinimalMouseScene(
       placeTrail(trailEntities, trail, viewAspect);
       placePointer(
         pointer,
-        presentPointer(frame.pointer),
+        presentPointer(frame.pointer, frame.nowMs),
         viewAspect,
         frame.pointer?.slashActive === true,
       );
