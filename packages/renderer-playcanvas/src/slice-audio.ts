@@ -1,15 +1,18 @@
-import type { GameEvent } from '@camera-slice/contracts';
+import type { GameEvent, PointerState } from '@camera-slice/contracts';
 import { sparkSpeedScale } from './effects';
 import { fruitKindIndex } from './fruit-art';
 
 /**
- * Layered Web Audio slice synthesis: blade transient, pitch-swept fruit body
- * thump, band-pass filtered wet juice splash, and ascending combo chime.
- * At most `maxVoices` slices play at once. A failure here is presentation-only
- * and must not change gameplay.
+ * Layered Web Audio synthesis for fruit slices, blade air-whooshes, wave
+ * launches, and missed-fruit thuds. At most `maxVoices` play at once.
+ * A failure here is presentation-only and must not change gameplay.
  */
-const maxVoices = 4;
+const maxVoices = 6;
 const comboWindowSeconds = 0.45;
+const whooshCooldownSeconds = 0.18;
+const tossCooldownSeconds = 0.18;
+const missCooldownSeconds = 0.35;
+
 const comboChimeFrequencies: readonly number[] = [
   523.25, // C5
   587.33, // D5
@@ -31,11 +34,41 @@ export interface SliceSoundProfile {
   comboStep: number;
 }
 
+export interface WhooshSoundProfile {
+  durationSeconds: number;
+  toneStartHz: number;
+  toneEndHz: number;
+  filterStartHz: number;
+  filterPeakHz: number;
+  filterEndHz: number;
+  peakGain: number;
+}
+
+export interface TossSoundProfile {
+  durationSeconds: number;
+  startHz: number;
+  endHz: number;
+  peakGain: number;
+}
+
+export interface MissSoundProfile {
+  durationSeconds: number;
+  startHz: number;
+  endHz: number;
+  peakGain: number;
+}
+
 export interface SliceAudio {
   /** Call from a click or key so the browser allows sound. */
   unlock(): void;
-  /** Plays for `fruit-sliced` only. Other events are silent. */
+  /** Plays for `fruit-sliced` events. */
   playEvents(events: readonly GameEvent[]): void;
+  /** Plays a speed-pitched blade air-whoosh when a continuous slash activates. */
+  playWhoosh(pointer: PointerState | null): void;
+  /** Plays a soft upward launch pop when a fruit wave spawns. */
+  playToss(waveSize?: number): void;
+  /** Plays a low muted wooden thud when a fruit wave is missed. */
+  playMiss(): void;
   dispose(): void;
 }
 
@@ -103,12 +136,58 @@ export function sliceSoundProfile(
   };
 }
 
+/**
+ * Pure acoustic profile for an air-slash blade whoosh scaled by pointer speed.
+ */
+export function whooshSoundProfile(slashSpeed: number): WhooshSoundProfile {
+  const scale = sparkSpeedScale(slashSpeed);
+  return {
+    durationSeconds: 0.095 + 0.018 * (scale - 0.65),
+    toneStartHz: 185 * (0.88 + 0.24 * scale),
+    toneEndHz: 92,
+    filterStartHz: 420 * (0.85 + 0.3 * scale),
+    filterPeakHz: 1580 * (0.85 + 0.42 * scale),
+    filterEndHz: 340,
+    peakGain: Math.min(0.042, Math.max(0.018, 0.024 * (0.75 + 0.3 * scale))),
+  };
+}
+
+/**
+ * Pure acoustic profile for a fruit wave launch pop (`1..3` fruits).
+ */
+export function tossSoundProfile(waveSize = 1): TossSoundProfile {
+  const clampedWave = Number.isFinite(waveSize) ? Math.max(1, Math.min(4, Math.trunc(waveSize))) : 1;
+  const multiBoost = 1 + (clampedWave - 1) * 0.08;
+  return {
+    durationSeconds: 0.078,
+    startHz: 136 * multiBoost,
+    endHz: 278 * multiBoost,
+    peakGain: Math.min(0.032, 0.02 * multiBoost),
+  };
+}
+
+/**
+ * Pure acoustic profile for a missed-fruit thud.
+ */
+export function missSoundProfile(): MissSoundProfile {
+  return {
+    durationSeconds: 0.14,
+    startHz: 142,
+    endHz: 56,
+    peakGain: 0.038,
+  };
+}
+
 export function createSliceAudio(createContext?: () => AudioContext | null): SliceAudio {
   let context: AudioContext | null = null;
   let splashBuffer: AudioBuffer | null = null;
   let disabled = false;
   let voices = 0;
   let lastSliceTime = Number.NEGATIVE_INFINITY;
+  let lastWhooshTime = Number.NEGATIVE_INFINITY;
+  let lastTossTime = Number.NEGATIVE_INFINITY;
+  let lastMissTime = Number.NEGATIVE_INFINITY;
+  let wasSlashActive = false;
   let comboStep = 0;
 
   function contextOrNull(): AudioContext | null {
@@ -170,6 +249,10 @@ export function createSliceAudio(createContext?: () => AudioContext | null): Sli
     }
   }
 
+  function releaseVoice(): void {
+    voices = Math.max(0, voices - 1);
+  }
+
   return {
     unlock(): void {
       const ctx = contextOrNull();
@@ -206,16 +289,73 @@ export function createSliceAudio(createContext?: () => AudioContext | null): Sli
           comboStep,
         );
         voices += 1;
-        if (
-          !startJuicySlice(ctx, profile, noiseBufferOrNull(ctx), () => {
-            voices = Math.max(0, voices - 1);
-          })
-        ) {
-          voices = Math.max(0, voices - 1);
+        if (!startJuicySlice(ctx, profile, noiseBufferOrNull(ctx), releaseVoice)) {
+          releaseVoice();
           disabled = true;
           return;
         }
         played += 1;
+      }
+    },
+    playWhoosh(pointer: PointerState | null): void {
+      const activeSlash =
+        pointer !== null &&
+        pointer.trackingState === 'tracked' &&
+        pointer.continuous &&
+        pointer.slashActive;
+      const risingEdge = activeSlash && !wasSlashActive;
+      wasSlashActive = activeSlash;
+      if (!risingEdge || !pointer) {
+        return;
+      }
+      const ctx = contextOrNull();
+      if (!ctx || ctx.state === 'suspended' || voices >= maxVoices) {
+        return;
+      }
+      const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
+      if (now - lastWhooshTime < whooshCooldownSeconds) {
+        return;
+      }
+      lastWhooshTime = now;
+      const profile = whooshSoundProfile(pointer.speed);
+      voices += 1;
+      if (!startBladeWhoosh(ctx, profile, noiseBufferOrNull(ctx), releaseVoice)) {
+        releaseVoice();
+        disabled = true;
+      }
+    },
+    playToss(waveSize = 1): void {
+      const ctx = contextOrNull();
+      if (!ctx || ctx.state === 'suspended' || voices >= maxVoices) {
+        return;
+      }
+      const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
+      if (now - lastTossTime < tossCooldownSeconds) {
+        return;
+      }
+      lastTossTime = now;
+      const profile = tossSoundProfile(waveSize);
+      voices += 1;
+      if (!startSimplePitchCue(ctx, 'sine', profile.startHz, profile.endHz, profile.durationSeconds, profile.peakGain, releaseVoice)) {
+        releaseVoice();
+        disabled = true;
+      }
+    },
+    playMiss(): void {
+      const ctx = contextOrNull();
+      if (!ctx || ctx.state === 'suspended' || voices >= maxVoices) {
+        return;
+      }
+      const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
+      if (now - lastMissTime < missCooldownSeconds) {
+        return;
+      }
+      lastMissTime = now;
+      const profile = missSoundProfile();
+      voices += 1;
+      if (!startSimplePitchCue(ctx, 'triangle', profile.startHz, profile.endHz, profile.durationSeconds, profile.peakGain, releaseVoice)) {
+        releaseVoice();
+        disabled = true;
       }
     },
     dispose(): void {
@@ -323,6 +463,121 @@ function startJuicySlice(
     };
     bodyOsc.start(now);
     bodyOsc.stop(now + profile.durationSeconds);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function startBladeWhoosh(
+  ctx: AudioContext,
+  profile: WhooshSoundProfile,
+  noiseBuffer: AudioBuffer | null,
+  onEnded: () => void,
+): boolean {
+  try {
+    const now = ctx.currentTime;
+    const toneOsc = ctx.createOscillator();
+    const toneGain = ctx.createGain();
+    toneOsc.type = 'sine';
+    toneOsc.frequency.setValueAtTime(profile.toneStartHz, now);
+    if (typeof toneOsc.frequency.exponentialRampToValueAtTime === 'function') {
+      toneOsc.frequency.exponentialRampToValueAtTime(
+        profile.toneEndHz,
+        now + profile.durationSeconds,
+      );
+    }
+    toneGain.gain.setValueAtTime(0.0001, now);
+    toneGain.gain.exponentialRampToValueAtTime(profile.peakGain * 0.65, now + 0.02);
+    toneGain.gain.exponentialRampToValueAtTime(0.0001, now + profile.durationSeconds);
+    toneOsc.connect(toneGain);
+    toneGain.connect(ctx.destination);
+
+    let airSource: AudioBufferSourceNode | null = null;
+    let airFilter: BiquadFilterNode | null = null;
+    let airGain: GainNode | null = null;
+    if (
+      noiseBuffer &&
+      typeof ctx.createBufferSource === 'function' &&
+      typeof ctx.createBiquadFilter === 'function'
+    ) {
+      try {
+        airSource = ctx.createBufferSource();
+        airFilter = ctx.createBiquadFilter();
+        airGain = ctx.createGain();
+        airSource.buffer = noiseBuffer;
+        airFilter.type = 'bandpass';
+        airFilter.Q.setValueAtTime(1.8, now);
+        airFilter.frequency.setValueAtTime(profile.filterStartHz, now);
+        airFilter.frequency.exponentialRampToValueAtTime(
+          profile.filterPeakHz,
+          now + profile.durationSeconds * 0.42,
+        );
+        airFilter.frequency.exponentialRampToValueAtTime(
+          profile.filterEndHz,
+          now + profile.durationSeconds,
+        );
+        airGain.gain.setValueAtTime(0.0001, now);
+        airGain.gain.exponentialRampToValueAtTime(profile.peakGain, now + 0.022);
+        airGain.gain.exponentialRampToValueAtTime(0.0001, now + profile.durationSeconds);
+        airSource.connect(airFilter);
+        airFilter.connect(airGain);
+        airGain.connect(ctx.destination);
+        airSource.start(now);
+        airSource.stop(now + profile.durationSeconds);
+      } catch {
+        airSource = null;
+        airFilter = null;
+        airGain = null;
+      }
+    }
+
+    toneOsc.onended = () => {
+      toneOsc.disconnect();
+      toneGain.disconnect();
+      airSource?.disconnect();
+      airFilter?.disconnect();
+      airGain?.disconnect();
+      onEnded();
+    };
+    toneOsc.start(now);
+    toneOsc.stop(now + profile.durationSeconds);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function startSimplePitchCue(
+  ctx: AudioContext,
+  oscType: OscillatorType,
+  startHz: number,
+  endHz: number,
+  durationSeconds: number,
+  peakGain: number,
+  onEnded: () => void,
+): boolean {
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = oscType;
+    osc.frequency.setValueAtTime(startHz, now);
+    if (typeof osc.frequency.exponentialRampToValueAtTime === 'function') {
+      osc.frequency.exponentialRampToValueAtTime(endHz, now + durationSeconds);
+    }
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(peakGain, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSeconds);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+      onEnded();
+    };
+    osc.start(now);
+    osc.stop(now + durationSeconds);
     return true;
   } catch {
     return false;

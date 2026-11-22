@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { GameEvent } from '@camera-slice/contracts';
-import { createSliceAudio, sliceSoundProfile } from './slice-audio';
+import type { GameEvent, PointerState } from '@camera-slice/contracts';
+import {
+  createSliceAudio,
+  missSoundProfile,
+  sliceSoundProfile,
+  tossSoundProfile,
+  whooshSoundProfile,
+} from './slice-audio';
 
 function slicedEvent(fruitId: string, slashSpeed = 0.002): GameEvent {
   return {
@@ -132,6 +138,110 @@ describe('createSliceAudio', () => {
     currentTime = 5.0;
     audio.playEvents([slicedEvent('b', 0.002)]);
     expect(startedFrequencies).toHaveLength(4);
+    audio.dispose();
+  });
+
+  it('triggers blade air-whoosh on rising slashActive edge, upward toss pop, and descending miss thud with cooldowns', () => {
+    const startedFrequencies: number[] = [];
+    const endedCallbacks: (() => void)[] = [];
+    const currentTime = 1.0;
+
+    const fakeCtx = {
+      state: 'running',
+      sampleRate: 44100,
+      get currentTime() {
+        return currentTime;
+      },
+      destination: {},
+      createBuffer: (_channels: number, length: number) => ({
+        getChannelData: () => new Float32Array(length),
+      }),
+      createBufferSource: () => ({
+        buffer: null,
+        connect: () => undefined,
+        start: () => undefined,
+        stop: () => undefined,
+        disconnect: () => undefined,
+      }),
+      createBiquadFilter: () => ({
+        type: 'bandpass',
+        Q: { setValueAtTime: () => undefined },
+        frequency: {
+          setValueAtTime: () => undefined,
+          exponentialRampToValueAtTime: () => undefined,
+        },
+        connect: () => undefined,
+        disconnect: () => undefined,
+      }),
+      createGain: () => ({
+        gain: {
+          setValueAtTime: () => undefined,
+          exponentialRampToValueAtTime: () => undefined,
+        },
+        connect: () => undefined,
+        disconnect: () => undefined,
+      }),
+      createOscillator: () => {
+        const osc = {
+          type: 'sine',
+          frequency: {
+            setValueAtTime: (freq: number) => {
+              startedFrequencies.push(freq);
+            },
+            exponentialRampToValueAtTime: () => undefined,
+          },
+          onended: null as (() => void) | null,
+          connect: () => undefined,
+          start: () => undefined,
+          stop: () => {
+            if (osc.onended) {
+              endedCallbacks.push(osc.onended);
+            }
+          },
+          disconnect: () => undefined,
+        };
+        return osc;
+      },
+      resume: () => Promise.resolve(),
+      close: () => Promise.resolve(),
+    } as unknown as AudioContext;
+
+    const audio = createSliceAudio(() => fakeCtx);
+    const activePointer: PointerState = {
+      sourceTimestampMs: 100,
+      processedTimestampMs: 100,
+      position: { x: 0.5, y: 0.5 },
+      previousPosition: { x: 0.3, y: 0.5 },
+      velocity: { x: 0.003, y: 0 },
+      speed: 0.003,
+      confidence: 0.95,
+      trackingState: 'tracked',
+      tipVisibility: null,
+      handScaleM: null,
+      continuous: true,
+      slashActive: true,
+    };
+
+    // Rising edge triggers 1 whoosh; holding slashActive on the next frame does not retrigger.
+    audio.playWhoosh(activePointer);
+    audio.playWhoosh(activePointer);
+    expect(startedFrequencies).toHaveLength(1);
+
+    // Toss and miss cues respect their cooldowns.
+    audio.playToss(3);
+    audio.playToss(2);
+    expect(startedFrequencies).toHaveLength(2);
+
+    audio.playMiss();
+    audio.playMiss();
+    expect(startedFrequencies).toHaveLength(3);
+
+    // Acoustic profiles scale as expected.
+    expect(whooshSoundProfile(0.004).filterPeakHz).toBeGreaterThan(
+      whooshSoundProfile(0.001).filterPeakHz,
+    );
+    expect(tossSoundProfile(3).endHz).toBeGreaterThan(tossSoundProfile(1).startHz);
+    expect(missSoundProfile().startHz).toBeGreaterThan(missSoundProfile().endHz);
     audio.dispose();
   });
 });
