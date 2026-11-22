@@ -8,6 +8,7 @@ import {
 import type { GameSimulation } from '../../packages/game-core/src/index';
 import { createMousePointerProvider } from '../../packages/input-mouse/src/index';
 import { createReplayPointerProvider } from '../../packages/input-replay/src/index';
+import { createTouchPointerProvider } from '../../packages/input-touch/src/index';
 import { describe, expect, it } from 'vitest';
 
 const slashSamples = [
@@ -162,13 +163,28 @@ describe('mouse and replay providers feed game-core', () => {
     expect(second.events).toEqual(first.events);
   });
 
-  it('slices the same target from equivalent mouse samples', async () => {
+  it('slices the same target from equivalent mouse and touch samples', async () => {
     const replayed = play(await replayStates(slashSamples));
     const mouse = play(await mouseStates());
+    const touchProvider = createTouchPointerProvider({
+      rect: { left: 0, top: 0, width: 100, height: 100 },
+      maxContinuousGapMs: 100,
+      minSpeed: 0.001,
+    });
+    await touchProvider.start();
+    const touchSamples = [
+      touchProvider.pushTouchSample({ phase: 'start', clientX: 10, clientY: 50, timeStampMs: 0 }),
+      touchProvider.pushTouchSample({ phase: 'move', clientX: 90, clientY: 50, timeStampMs: 20 }),
+      touchProvider.pushTouchSample({ phase: 'move', clientX: 100, clientY: 50, timeStampMs: 40 }),
+    ].filter((s): s is PointerState => s !== null);
+    const touch = play(touchSamples);
 
     expect(slices(mouse.events)).toEqual(slices(replayed.events));
+    expect(slices(touch.events)).toEqual(slices(replayed.events));
     expect(mouse.sim.score()).toBe(1);
+    expect(touch.sim.score()).toBe(1);
     expect(mouse.sim.fruits()[0]?.lifecycle).toBe('sliced');
+    expect(touch.sim.fruits()[0]?.lifecycle).toBe('sliced');
   });
 
   it('does not slice when the crossing sample is discontinuous or tracking is lost', async () => {
