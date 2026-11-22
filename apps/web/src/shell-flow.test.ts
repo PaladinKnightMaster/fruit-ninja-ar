@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { cameraChoiceLabel, mouseChoiceLabel, resultsSummary } from './shell-flow';
+import {
+  cameraChoiceLabel,
+  mouseChoiceLabel,
+  resultsSummary,
+  roundAccuracyPercent,
+} from './shell-flow';
 
 describe('shell flow', () => {
   it('offers camera and mouse before a round, then a results sentence', () => {
@@ -23,11 +28,16 @@ describe('shell flow', () => {
       resultsSummary(10, {
         bestCombo: 4,
         comboBonusScore: 5,
+        missedFruits: 2,
         endReason: 'time-up',
         bestScore: 15,
         isNewBest: true,
       }),
-    ).toBe('Time up! You sliced 10 fruits. Best combo: ×4! Combo bonus: +5 (15 pts). New best!');
+    ).toBe(
+      'Time up! You sliced 10 fruits. Best combo: ×4! Combo bonus: +5 (15 pts). Accuracy: 83%. New best!',
+    );
+    expect(roundAccuracyPercent(10, 2)).toBe(83);
+    expect(roundAccuracyPercent(0, 0)).toBeNull();
     expect(
       resultsSummary(5, {
         bestCombo: 1,

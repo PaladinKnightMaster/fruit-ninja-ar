@@ -304,12 +304,14 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       nodes.finishRound.hidden = true;
       nodes.results.hidden = false;
       const calloutSnapshot = calloutTracker.snapshot();
+      const rulesSnapshot = roundRules.snapshot();
       const recordedBest = recordBestScore(shownScore);
       bestScore = recordedBest.bestScore;
       activeScene.playRoundEnd(endReason, recordedBest.isNewBest);
       nodes.resultsSummaryNode.textContent = resultsSummary(slicedCount, {
         bestCombo: calloutSnapshot.bestCombo,
         comboBonusScore: calloutSnapshot.comboBonusScore,
+        missedFruits: rulesSnapshot.totalMissedFruits,
         endReason,
         bestScore: recordedBest.bestScore,
         isNewBest: recordedBest.isNewBest,
@@ -346,6 +348,10 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       let callouts = calloutTracker.advance(advanced.frame.events, frameNowMs);
       if (callouts.comboBonusAwarded > 0) {
         activeScene.playComboFanfare(callouts.currentStreak);
+      }
+      if (rulesState.blitzEntered) {
+        callouts = calloutTracker.noteBlitz(frameNowMs);
+        activeScene.playComboFanfare(4);
       }
       if (rulesState.strikeAdded) {
         callouts = calloutTracker.noteStrike(frameNowMs, rulesState.strikes, rulesState.maxStrikes);
@@ -416,7 +422,10 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         publishRecording();
         showResults(rulesState.endReason ?? 'manual');
       }
-      return advanced.frame;
+      return {
+        ...advanced.frame,
+        comboStreak: callouts.currentStreak,
+      };
     });
 
     nodes.startCamera.addEventListener('click', () => {

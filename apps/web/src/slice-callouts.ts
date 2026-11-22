@@ -34,6 +34,7 @@ export interface SliceCalloutSnapshot {
 export interface SliceCalloutTracker {
   advance(events: readonly GameEvent[], nowMs: number): SliceCalloutSnapshot;
   noteStrike(nowMs: number, strikeNumber: number, maxStrikes: number): SliceCalloutSnapshot;
+  noteBlitz(nowMs: number): SliceCalloutSnapshot;
   reset(): void;
   snapshot(): SliceCalloutSnapshot;
 }
@@ -198,6 +199,22 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
         y: 0.86,
         bornAtMs: safeNowMs,
         comboSize: 0,
+        streakId: 0,
+      });
+      return buildSnapshot(safeNowMs);
+    },
+
+    noteBlitz(nowMs: number): SliceCalloutSnapshot {
+      const safeNowMs = Number.isFinite(nowMs) ? nowMs : lastNowMs;
+      lastNowMs = safeNowMs;
+      comboBonusAwarded = 0;
+      pushCallout({
+        kind: 'combo',
+        label: 'FINAL BLITZ!',
+        x: 0.5,
+        y: 0.24,
+        bornAtMs: safeNowMs,
+        comboSize: 3,
         streakId: 0,
       });
       return buildSnapshot(safeNowMs);

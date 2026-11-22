@@ -46,7 +46,10 @@ import {
   backdropPlaneZ,
   backdropSlotName,
   backgroundColor,
+  bladePaletteForStreak,
   cameraDistance,
+  comboPointerColor,
+  comboTrailColor,
   flashColor,
   flashDurationMs,
   flashPlaneZ,
@@ -98,6 +101,8 @@ export interface SceneFrame {
    * reaches the split's `hideAtMs`. It is not a collision timestamp.
    */
   nowMs: number;
+  /** Optional active combo streak (`>= 2` shifts the blade ribbon to fiery gold). */
+  comboStreak?: number;
 }
 
 /**
@@ -254,7 +259,9 @@ export async function createMinimalMouseScene(
     const backdropMaterial = createBackdropMaterial(library.dojoWoodTexture);
     const juiceSparkMaterials = fruitJuiceColors.map((color) => createFlatMaterial(color));
     const pointerMaterial = createFlatMaterial(pointerColor);
+    const comboPointerMaterial = createFlatMaterial(comboPointerColor);
     const trailMaterial = createGlowMaterial(library.bladeGlowTexture, trailColor);
+    const comboTrailMaterial = createGlowMaterial(library.bladeGlowTexture, comboTrailColor);
     const flashMaterial = createGlowMaterial(library.bladeGlowTexture, flashColor);
     const sparkMaterial = createFlatMaterial(sparkColor);
     const backdrop = createBackdrop(backdropSlotName, library, backdropMaterial, app);
@@ -360,18 +367,30 @@ export async function createMinimalMouseScene(
         hideAll();
         return;
       }
+      const bladePalette = bladePaletteForStreak(frame.comboStreak ?? 0);
+      const activeTrailMaterial = bladePalette.comboActive ? comboTrailMaterial : trailMaterial;
+      const activePointerMaterial = bladePalette.comboActive
+        ? comboPointerMaterial
+        : pointerMaterial;
       placeBackdrop(backdrop, viewAspect);
       placeActiveFruits(fruitSlots, activeVisuals, viewAspect, library, skinMaterials);
       placeHitFeedback(hitSlots, hitVisuals, frame.nowMs, viewAspect, library, skinMaterials, fleshMaterials);
       placeSplatters(splatterSlots, hitVisuals, frame.nowMs, viewAspect, splatterMaterials);
       placeFlashes(flashEntities, hitVisuals, frame.nowMs, viewAspect);
       placeSparks(sparkEntities, hitVisuals, frame.nowMs, viewAspect, juiceSparkMaterials, sparkMaterial);
-      placeTrail(trailEntities, trail, viewAspect);
+      placeTrail(
+        trailEntities,
+        trail,
+        viewAspect,
+        activeTrailMaterial,
+        bladePalette.widthBoost,
+      );
       placePointer(
         pointer,
         presentPointer(frame.pointer, frame.nowMs),
         viewAspect,
         frame.pointer?.slashActive === true,
+        activePointerMaterial,
       );
     }
 
@@ -486,7 +505,9 @@ export async function createMinimalMouseScene(
           ...juiceSparkMaterials,
           backdropMaterial,
           pointerMaterial,
+          comboPointerMaterial,
           trailMaterial,
+          comboTrailMaterial,
           flashMaterial,
           sparkMaterial,
         ]) {
@@ -767,7 +788,13 @@ function placeSparks(
   }
 }
 
-function placeTrail(entities: readonly Entity[], points: readonly TrailPoint[], aspect: number): void {
+function placeTrail(
+  entities: readonly Entity[],
+  points: readonly TrailPoint[],
+  aspect: number,
+  material: StandardMaterial,
+  widthBoost = 1,
+): void {
   for (let index = 0; index < entities.length; index += 1) {
     const entity = entities[index];
     if (!entity) {
@@ -779,7 +806,7 @@ function placeTrail(entities: readonly Entity[], points: readonly TrailPoint[], 
       continue;
     }
     const baseScale = sphereScaleForGameplayRadius(
-      trailMarkerRadius * (0.48 + 0.72 * pose.taper),
+      trailMarkerRadius * (0.48 + 0.72 * pose.taper) * widthBoost,
       aspect,
       orthoHalfHeight,
       primitiveSphereRadius,
@@ -788,6 +815,9 @@ function placeTrail(entities: readonly Entity[], points: readonly TrailPoint[], 
     if (!baseScale || !world) {
       hide(entity);
       continue;
+    }
+    if (entity.render) {
+      entity.render.material = material;
     }
     const worldSegmentScale = (pose.length * orthoHalfHeight * 2) / primitiveSphereRadius;
     const segmentScale = {
@@ -805,6 +835,7 @@ function placePointer(
   visual: { visible: boolean; position: { x: number; y: number } | null },
   aspect: number,
   slashActive = false,
+  material?: StandardMaterial,
 ): void {
   if (!visual.visible || !visual.position) {
     hide(entity);
@@ -820,6 +851,9 @@ function placePointer(
   if (!world || !scale) {
     hide(entity);
     return;
+  }
+  if (material && entity.render) {
+    entity.render.material = material;
   }
   showAt(entity, world, uniformFruitScale(scale), pointerPlaneZ);
 }

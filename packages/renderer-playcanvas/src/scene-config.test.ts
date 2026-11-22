@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   backdropSlotName,
+  bladePaletteForStreak,
+  comboTrailColor,
   flashPoolSize,
   flashSlotNames,
   fruitPoolSize,
@@ -14,6 +16,7 @@ import {
   sparksPerHit,
   splatterPoolSize,
   splatterSlotNames,
+  trailColor,
   trailPoolSize,
   trailSlotNames,
 } from './scene-config';
@@ -48,5 +51,20 @@ describe('pooled visuals', () => {
         splatterPoolSize +
         sparkPoolSize,
     );
+  });
+
+  it('shifts the blade palette from ice-cyan to fiery gold during active combo streaks', () => {
+    const solo = bladePaletteForStreak(1);
+    const doubleCombo = bladePaletteForStreak(2);
+    const quadCombo = bladePaletteForStreak(4);
+
+    expect(solo.comboActive).toBe(false);
+    expect(solo.trailColor).toEqual(trailColor);
+    expect(solo.widthBoost).toBe(1);
+
+    expect(doubleCombo.comboActive).toBe(true);
+    expect(doubleCombo.trailColor).toEqual(comboTrailColor);
+    expect(doubleCombo.widthBoost).toBeGreaterThan(1);
+    expect(quadCombo.widthBoost).toBeGreaterThan(doubleCombo.widthBoost);
   });
 });
