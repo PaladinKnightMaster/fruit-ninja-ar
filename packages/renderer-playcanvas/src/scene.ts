@@ -2,6 +2,7 @@ import type { FruitState, GameEvent, PointerState } from '@camera-slice/contract
 import {
   AppBase,
   AppOptions,
+  BLEND_NORMAL,
   CULLFACE_NONE,
   CameraComponentSystem,
   Color,
@@ -15,8 +16,14 @@ import {
   StandardMaterial,
   createGraphicsDevice,
 } from 'playcanvas';
-import type { GraphicsDevice } from 'playcanvas';
-import { feedbackAgeMs, sliceHalfPose, sparkOffset, sparkScaleFactor } from './effects';
+import type { GraphicsDevice, Texture } from 'playcanvas';
+import {
+  feedbackAgeMs,
+  sliceHalfPose,
+  sparkOffset,
+  sparkScaleFactor,
+  splatterScaleFactor,
+} from './effects';
 import { graphicsBackendLabel } from './graphics-backend';
 import { fruitKindIndex } from './fruit-art';
 import { createFruitMeshLibrary } from './fruit-meshes';
@@ -44,6 +51,7 @@ import {
   flashRadiusScale,
   flashSlotNames,
   fruitFleshColors,
+  fruitJuiceColors,
   fruitSkinColors,
   fruitSlotNames,
   hitFeedbackDurationMs,
@@ -62,6 +70,9 @@ import {
   sparkPlaneZ,
   sparkSlotNames,
   sparksPerHit,
+  splatterPlaneZ,
+  splatterRadiusScale,
+  splatterSlotNames,
   targetPlaneZ,
   trailColor,
   trailMarkerRadius,
@@ -144,6 +155,12 @@ interface HitSlot {
   halfB: HalfSlot;
 }
 
+interface SplatterSlot {
+  entity: Entity;
+  decal: MeshInstance;
+  kind: number;
+}
+
 /**
  * Full-screen WebGL2 scene: a fixed fruit pool, a pointer marker, a slash
  * trail, and a fixed pool of authored slice halves, flashes, and sparks.
@@ -206,22 +223,28 @@ export async function createMinimalMouseScene(
     app.root.addChild(fillLight);
 
     const library = createFruitMeshLibrary(device);
-    const skinMaterials = fruitSkinColors.map((color) =>
+    const skinMaterials = fruitSkinColors.map((color, index) =>
       createShadedMaterial(color, {
-        diffuseScale: 0.68,
-        emissiveScale: 0.52,
+        diffuseScale: 0.72,
+        emissiveScale: 0.54,
         specular: { r: 0.48, g: 0.45, b: 0.4 },
         shininess: 64,
+        texture: library.skinTextures[index],
       }),
     );
-    const fleshMaterials = fruitFleshColors.map((color) =>
+    const fleshMaterials = fruitFleshColors.map((color, index) =>
       createShadedMaterial(color, {
-        diffuseScale: 0.52,
-        emissiveScale: 0.62,
+        diffuseScale: 0.56,
+        emissiveScale: 0.64,
         specular: { r: 0.25, g: 0.23, b: 0.18 },
         shininess: 36,
+        texture: library.fleshTextures[index],
       }),
     );
+    const splatterMaterials = library.splatterTextures.map((texture) =>
+      createSplatterMaterial(texture),
+    );
+    const juiceSparkMaterials = fruitJuiceColors.map((color) => createFlatMaterial(color));
     const pointerMaterial = createFlatMaterial(pointerColor);
     const trailMaterial = createFlatMaterial(trailColor);
     const flashMaterial = createFlatMaterial(flashColor);
@@ -231,6 +254,9 @@ export async function createMinimalMouseScene(
       halfA: createHalf(nameA, library, skinMaterials, fleshMaterials, app),
       halfB: createHalf(nameB, library, skinMaterials, fleshMaterials, app),
     }));
+    const splatterSlots = splatterSlotNames.map((name) =>
+      createSplatter(name, library, splatterMaterials, app),
+    );
     const pointer = createSphere(pointerSlotName, pointerMaterial, app);
     const trailEntities = trailSlotNames.map((name) => createSphere(name, trailMaterial, app));
     const flashEntities = flashSlotNames.map((name) => createSphere(name, flashMaterial, app));
@@ -269,6 +295,9 @@ export async function createMinimalMouseScene(
       for (const entity of flashEntities) {
         hide(entity);
       }
+      for (const slot of splatterSlots) {
+        hide(slot.entity);
+      }
       for (const entity of sparkEntities) {
         hide(entity);
       }
@@ -303,8 +332,9 @@ export async function createMinimalMouseScene(
       }
       placeActiveFruits(fruitSlots, activeVisuals, viewAspect, library, skinMaterials);
       placeHitFeedback(hitSlots, hitVisuals, frame.nowMs, viewAspect, library, skinMaterials, fleshMaterials);
+      placeSplatters(splatterSlots, hitVisuals, frame.nowMs, viewAspect, splatterMaterials);
       placeFlashes(flashEntities, hitVisuals, frame.nowMs, viewAspect);
-      placeSparks(sparkEntities, hitVisuals, frame.nowMs, viewAspect);
+      placeSparks(sparkEntities, hitVisuals, frame.nowMs, viewAspect, juiceSparkMaterials, sparkMaterial);
       placeTrail(trailEntities, trail, viewAspect);
       placePointer(pointer, presentPointer(frame.pointer), viewAspect);
     }
@@ -392,6 +422,8 @@ export async function createMinimalMouseScene(
         for (const material of [
           ...skinMaterials,
           ...fleshMaterials,
+          ...splatterMaterials,
+          ...juiceSparkMaterials,
           pointerMaterial,
           trailMaterial,
           flashMaterial,
@@ -516,6 +548,53 @@ function orientedScale(
   };
 }
 
+function placeSplatters(
+  slots: readonly SplatterSlot[],
+  visuals: readonly HitFeedbackVisual[],
+  nowMs: number,
+  aspect: number,
+  splatters: readonly StandardMaterial[],
+): void {
+  for (let index = 0; index < slots.length; index += 1) {
+    const slot = slots[index];
+    const visual = visuals[index];
+    if (!slot) {
+      continue;
+    }
+    const ageMs = visual ? feedbackAgeMs(visual.hideAtMs, nowMs, hitFeedbackDurationMs) : null;
+    const factor =
+      ageMs !== null ? splatterScaleFactor(ageMs, hitFeedbackDurationMs) : null;
+    if (!visual || factor === null) {
+      hide(slot.entity);
+      continue;
+    }
+    assignSplatter(slot, fruitKindIndex(visual.fruitId), splatters);
+    const baseScale = sphereScaleForGameplayRadius(
+      visual.colliderRadius * splatterRadiusScale * factor,
+      aspect,
+      orthoHalfHeight,
+      primitiveSphereRadius,
+    );
+    const world = gameplayToWorld(visual.position, aspect, orthoHalfHeight);
+    if (!baseScale || !world) {
+      hide(slot.entity);
+      continue;
+    }
+    const cutDx = visual.slashDirection.x * aspect;
+    const cutDy = -visual.slashDirection.y;
+    const cutAngleDeg =
+      Math.hypot(cutDx, cutDy) > 0 ? (Math.atan2(cutDy, cutDx) * 180) / Math.PI : 0;
+    const aligned = orientedScale(baseScale, cutAngleDeg);
+    showAt(
+      slot.entity,
+      world,
+      { x: aligned.x * 1.18, y: aligned.y * 0.92, z: aligned.z },
+      splatterPlaneZ,
+    );
+    slot.entity.setLocalEulerAngles(0, 0, cutAngleDeg);
+  }
+}
+
 function placeFlashes(
   entities: readonly Entity[],
   visuals: readonly HitFeedbackVisual[],
@@ -565,6 +644,8 @@ function placeSparks(
   visuals: readonly HitFeedbackVisual[],
   nowMs: number,
   aspect: number,
+  juiceMaterials: readonly StandardMaterial[],
+  fallbackMaterial: StandardMaterial,
 ): void {
   for (let index = 0; index < entities.length; index += 1) {
     const entity = entities[index];
@@ -598,6 +679,9 @@ function placeSparks(
     if (!scale || !world) {
       hide(entity);
       continue;
+    }
+    if (entity.render) {
+      entity.render.material = juiceMaterials[fruitKindIndex(visual.fruitId)] ?? fallbackMaterial;
     }
     showAt(entity, world, scale, sparkPlaneZ);
   }
@@ -702,6 +786,22 @@ function assignHalf(
   slot.flesh.material = fleshMaterial;
 }
 
+function assignSplatter(
+  slot: SplatterSlot,
+  kind: number,
+  splatters: readonly StandardMaterial[],
+): void {
+  if (slot.kind === kind) {
+    return;
+  }
+  const material = splatters[kind];
+  if (!material) {
+    return;
+  }
+  slot.kind = kind;
+  slot.decal.material = material;
+}
+
 function showAt(
   entity: Entity,
   world: WorldPoint,
@@ -783,6 +883,25 @@ function createHalf(
   return { entity, skin, flesh, kind: 0 };
 }
 
+function createSplatter(
+  name: string,
+  library: FruitMeshLibrary,
+  splatterMaterials: readonly StandardMaterial[],
+  app: AppBase,
+): SplatterSlot {
+  const material = splatterMaterials[0];
+  if (!material) {
+    throw new Error('PlayCanvas fruit art is missing a splatter material');
+  }
+  const entity = new Entity(name);
+  const decal = new MeshInstance(library.splatterDisc, material, entity);
+  entity.addComponent('render', { meshInstances: [decal] });
+  disableShadows(entity, name);
+  entity.enabled = false;
+  app.root.addChild(entity);
+  return { entity, decal, kind: 0 };
+}
+
 function createSphere(name: string, material: StandardMaterial, app: AppBase): Entity {
   const entity = new Entity(name);
   entity.addComponent('render', { type: 'sphere' });
@@ -813,22 +932,45 @@ function createShadedMaterial(
     emissiveScale: number;
     specular: { r: number; g: number; b: number };
     shininess: number;
+    texture?: Texture | undefined;
   },
 ): StandardMaterial {
   const material = new StandardMaterial();
-  material.diffuse = new Color(
-    rgb.r * options.diffuseScale,
-    rgb.g * options.diffuseScale,
-    rgb.b * options.diffuseScale,
-  );
-  material.emissive = new Color(
-    rgb.r * options.emissiveScale,
-    rgb.g * options.emissiveScale,
-    rgb.b * options.emissiveScale,
-  );
+  if (options.texture) {
+    material.diffuse = new Color(options.diffuseScale, options.diffuseScale, options.diffuseScale);
+    material.emissive = new Color(options.emissiveScale, options.emissiveScale, options.emissiveScale);
+    material.diffuseMap = options.texture;
+    material.emissiveMap = options.texture;
+  } else {
+    material.diffuse = new Color(
+      rgb.r * options.diffuseScale,
+      rgb.g * options.diffuseScale,
+      rgb.b * options.diffuseScale,
+    );
+    material.emissive = new Color(
+      rgb.r * options.emissiveScale,
+      rgb.g * options.emissiveScale,
+      rgb.b * options.emissiveScale,
+    );
+  }
   material.specular = new Color(options.specular.r, options.specular.g, options.specular.b);
   material.shininess = options.shininess;
   material.useLighting = true;
+  material.cull = CULLFACE_NONE;
+  material.update();
+  return material;
+}
+
+function createSplatterMaterial(texture: Texture): StandardMaterial {
+  const material = new StandardMaterial();
+  material.diffuse = new Color(1, 1, 1);
+  material.emissive = new Color(1, 1, 1);
+  material.emissiveMap = texture;
+  material.opacityMap = texture;
+  material.opacityMapChannel = 'a';
+  material.blendType = BLEND_NORMAL;
+  material.depthWrite = false;
+  material.useLighting = false;
   material.cull = CULLFACE_NONE;
   material.update();
   return material;

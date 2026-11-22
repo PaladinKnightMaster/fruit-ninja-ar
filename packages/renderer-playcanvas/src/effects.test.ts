@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { NormalizedGameplayVec2 } from '@camera-slice/contracts';
-import { feedbackAgeMs, sliceHalfPose, sparkOffset, sparkScaleFactor, sparkSpeedScale } from './effects';
+import {
+  feedbackAgeMs,
+  sliceHalfPose,
+  sparkOffset,
+  sparkScaleFactor,
+  sparkSpeedScale,
+  splatterScaleFactor,
+} from './effects';
 import type { SparkBurstSource } from './effects';
 import {
   crossSpread,
@@ -349,5 +356,16 @@ describe('sliceHalfPose and sparkScaleFactor', () => {
     }
     expect(sparkScaleFactor(-1, sparkDurationMs)).toBeNull();
     expect(sparkScaleFactor(sparkDurationMs + 1, sparkDurationMs)).toBeNull();
+  });
+
+  it('expands background juice splatters rapidly then tapers across hitFeedbackDurationMs', () => {
+    const birth = splatterScaleFactor(0, hitFeedbackDurationMs);
+    const peak = splatterScaleFactor(hitFeedbackDurationMs * 0.1, hitFeedbackDurationMs);
+    const end = splatterScaleFactor(hitFeedbackDurationMs, hitFeedbackDurationMs);
+    expect(birth).toBeCloseTo(0.72, 6);
+    expect(peak).toBeCloseTo(1, 6);
+    expect(end).toBeCloseTo(0.58, 6);
+    expect(splatterScaleFactor(-1, hitFeedbackDurationMs)).toBeNull();
+    expect(splatterScaleFactor(hitFeedbackDurationMs + 1, hitFeedbackDurationMs)).toBeNull();
   });
 });

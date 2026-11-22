@@ -230,6 +230,27 @@ export function sparkScaleFactor(ageMs: number, durationMs: number): number | nu
   return 1 - 0.65 * progress;
 }
 
+/**
+ * Rapid splash expansion followed by gradual shrink for a background juice splatter
+ * across `hitFeedbackDurationMs`.
+ */
+export function splatterScaleFactor(ageMs: number, durationMs: number): number | null {
+  if (
+    !Number.isFinite(ageMs) ||
+    !Number.isFinite(durationMs) ||
+    ageMs < 0 ||
+    durationMs <= 0 ||
+    ageMs > durationMs
+  ) {
+    return null;
+  }
+  const progress = ageMs / durationMs;
+  if (progress <= 0.1) {
+    return 0.72 + (progress / 0.1) * 0.28;
+  }
+  return 1 - ((progress - 0.1) / 0.9) * 0.42;
+}
+
 /** The slot's fan angle. A negative slot wraps instead of indexing out. */
 function spreadAngleForSlot(slot: number): number | null {
   const count = sparkSpreadAngles.length;

@@ -24,6 +24,7 @@ export function fruitKindIndex(fruitId: string): number {
 export interface AuthoredMeshData {
   positions: number[];
   normals: number[];
+  uvs: number[];
   indices: number[];
 }
 
@@ -46,9 +47,11 @@ const appleProfile: readonly ProfilePoint[] = Array.from({ length: profileRings 
   const theta = 0.08 + t * (Math.PI - 0.16);
   const sin = Math.sin(theta);
   const cos = Math.cos(theta);
-  // Plump spherical apple with fuller upper shoulder and tapered base.
-  const y = -0.47 * cos * (1 - 0.06 * sin * sin);
-  const radius = 0.49 * sin * (0.96 + 0.06 * sin - 0.05 * cos);
+  // Classic apple silhouette: broader upper shoulder, tapered base, and top/bottom dimple.
+  const dimple = 1 - 0.12 * Math.pow(Math.abs(cos), 3);
+  const y = -0.46 * cos * dimple;
+  const shoulder = 0.94 + 0.11 * sin - 0.08 * cos;
+  const radius = 0.49 * sin * shoulder;
   return { y, radius };
 });
 
@@ -78,7 +81,9 @@ const fleshSegments = 20;
 
 /** Flesh sits just in front of the skin so the cut reads from the orthographic camera. */
 const fleshZ = 0.04;
-const fleshRadius = 0.44;
+const fleshRadius = 0.48;
+const splatterRadius = 0.5;
+const splatterSegments = 24;
 
 export function authoredFruit(kindIndex: number): AuthoredFruit {
   const kind = kindIndex >= 0 && kindIndex < fruitKindCount ? kindIndex : 0;
@@ -92,6 +97,26 @@ export function authoredFruit(kindIndex: number): AuthoredFruit {
   };
 }
 
+/** Front-facing circular disc mesh used for background juice splatters. */
+export function authoredSplatterDisc(): AuthoredMeshData {
+  const positions = [0, 0, 0];
+  const normals = [0, 0, 1];
+  const uvs = [0.5, 0.5];
+  const indices: number[] = [];
+  for (let step = 0; step <= splatterSegments; step += 1) {
+    const angle = (Math.PI * 2 * step) / splatterSegments;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    positions.push(cos * splatterRadius, sin * splatterRadius, 0);
+    normals.push(0, 0, 1);
+    uvs.push(0.5 + 0.5 * cos, 0.5 + 0.5 * sin);
+  }
+  for (let step = 1; step <= splatterSegments; step += 1) {
+    indices.push(0, step, step + 1);
+  }
+  return { positions, normals, uvs, indices };
+}
+
 function lathe(
   profile: readonly ProfilePoint[],
   segments: number,
@@ -102,8 +127,10 @@ function lathe(
 ): AuthoredMeshData {
   const positions: number[] = [];
   const normals: number[] = [];
+  const uvs: number[] = [];
   const indices: number[] = [];
   const columns = segments + 1;
+  const lastRing = Math.max(1, profile.length - 1);
 
   for (let ring = 0; ring < profile.length; ring += 1) {
     const point = profile[ring];
@@ -113,12 +140,15 @@ function lathe(
       continue;
     }
     const normal = profileNormal(previous, next);
+    const v = ring / lastRing;
     for (let column = 0; column <= segments; column += 1) {
-      const angle = angleStart + angleSweep * (column / segments);
+      const u = column / segments;
+      const angle = angleStart + angleSweep * u;
       const cosine = Math.cos(angle);
       const sine = Math.sin(angle);
       positions.push(cosine * point.radius, point.y, sine * point.radius * zScale + zBias);
       normals.push(cosine * normal.radius, normal.y, sine * normal.radius);
+      uvs.push(u, v);
     }
   }
 
@@ -133,7 +163,7 @@ function lathe(
     }
   }
 
-  return { positions, normals, indices };
+  return { positions, normals, uvs, indices };
 }
 
 function profileNormal(previous: ProfilePoint, next: ProfilePoint): { radius: number; y: number } {
@@ -150,14 +180,18 @@ function profileNormal(previous: ProfilePoint, next: ProfilePoint): { radius: nu
 function fleshSemicircle(radius: number, segments: number, z: number): AuthoredMeshData {
   const positions = [0, 0, z];
   const normals = [0, 0, 1];
+  const uvs = [0.5, 0.5];
   const indices: number[] = [];
   for (let step = 0; step <= segments; step += 1) {
     const angle = -Math.PI / 2 + (Math.PI * step) / segments;
-    positions.push(Math.cos(angle) * radius, Math.sin(angle) * radius, z);
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    positions.push(cos * radius, sin * radius, z);
     normals.push(0, 0, 1);
+    uvs.push(0.5 + 0.5 * cos, 0.5 + 0.5 * sin);
   }
   for (let step = 1; step <= segments; step += 1) {
     indices.push(0, step, step + 1);
   }
-  return { positions, normals, indices };
+  return { positions, normals, uvs, indices };
 }
