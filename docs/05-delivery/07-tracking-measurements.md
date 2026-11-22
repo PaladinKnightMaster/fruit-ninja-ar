@@ -522,3 +522,44 @@ First capture with the field recorded. 40 slices:
 and the p95 about 3.4×. A `referenceSpeed` for intensity scaling can now be set
 from this distribution rather than invented. The sample is 40 slices from one
 player in one round, so it is a starting point, not a validated value.
+
+## After GPU-preferred delegate, speed-adaptive filter, and wave motion graph
+
+Source: `camera-slice-debug-session.json` (`30.28 s` round, `28.50 s` recorded,
+`timelineSamplesDropped: 0` so the timeline covers the entire recorded window).
+Device: Intel UHD Graphics 770, 28 threads, 32 GB, Windows, Chrome `150.0.7871.250`,
+WebGL2 ANGLE D3D11, viewport `1213×1276` DPR 1, granted capture `1280×720`,
+`activeRange {0.06, 0.08, 0.26, 0.08}`, `enterConfidence 0.85`, `remainConfidence 0.70`.
+
+| Metric | CPU delegate baseline (107 s) | GPU-preferred + adaptive filter (30.3 s) | Change |
+|---|---:|---:|---:|
+| Inference median | 26.8 ms | **15.0 ms** | **-44.0%** |
+| Inference p95 | 43.9 ms | **16.3 ms** | **-62.9%** |
+| Inference max | — | **30.5 ms** | below old p95 |
+| Input age median | 32.2 ms | **25.3 ms** | **-6.9 ms (-21.4%)** |
+| Input age p95 | 43.3 ms | **36.8 ms** | **-6.5 ms (-15.0%)** |
+| Effective vision rate | 26.8 Hz | **28.8 Hz** (822 / 28.5 s) | **+7.5%** |
+| Skipped camera frames | ~10–12% | **2.49%** (21 / 843) | ✅ |
+| Frame time median / p95 | 0.6 / 0.7 ms | **0.8 / 1.3 ms** | well within 16.6 ms |
+| Apexes crossed center | 100% | **100%** (66 / 66) | ✅ |
+| Miss rate | 48.8% | **42.4%** (28 / 66) | **-6.4 pp** |
+| Slices per second | 0.57 / s | **1.09 / s** (33 in 30.3 s) | **+91%** |
+
+### Whole-round `lossByBand` (`timelineSamplesDropped: 0`)
+
+| Band | Samples | Untracked | Untracked ratio |
+|---|---:|---:|---:|
+| y 0.00–0.25 | 167 | 5 | **2.99%** |
+| y 0.25–0.50 | 547 | 11 | **2.01%** |
+| y 0.50–0.75 | 451 | 4 | **0.89%** |
+| y 0.75–0.95 | 211 | 3 | **1.42%** |
+| y 0.95–1.00 | 213 | 95 | 44.60% |
+
+Across the upper 95% of the play area (`y 0.00–0.95`), tracking loss is **1.67%**
+(`23` untracked out of `1,376` samples), with **zero `lost` episodes during active
+play** (`tMs 1,786–28,808` had only 9 brief `temporarily-lost` blips of `16–84 ms`).
+Of the `95` untracked rows in the bottom `0.95–1.00` sliver, `89` occurred in a
+single `1.47 s` window at the very end of the recording (`tMs 28,808–30,276`,
+`pointerY = 0.9978`) when the player lowered their hand out of the frame to end the
+session.
+
