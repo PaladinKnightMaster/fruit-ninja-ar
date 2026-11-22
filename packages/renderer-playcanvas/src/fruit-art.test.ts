@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { authoredFruit, fruitKindCount, fruitKindIndex, fruitKindNames } from './fruit-art';
+import {
+  authoredFruit,
+  authoredSplatterDisc,
+  fruitKindCount,
+  fruitKindIndex,
+  fruitKindNames,
+} from './fruit-art';
 import type { AuthoredMeshData } from './fruit-art';
+import { authoredFruitTextures } from './fruit-textures';
 
 describe('authored fruit', () => {
   it('builds a whole fruit and a separate sliced half for each kind', () => {
@@ -49,6 +56,67 @@ describe('authored fruit', () => {
         }
       }
     }
+    expect(meshIsValid(authoredSplatterDisc())).toBe(true);
+  });
+
+  it('seals halfSkin directly onto the halfFlesh cut rim with no gap between skin and flesh', () => {
+    for (let kind = 0; kind < fruitKindCount; kind += 1) {
+      const art = authoredFruit(kind);
+      const fleshZ = art.halfFlesh.positions[2] ?? 0;
+      const skinCols = 19; // halfSegments (18) + 1
+      const rings = art.halfFlesh.positions.length / 3 - 1;
+      for (let ring = 0; ring < rings; ring += 1) {
+        const fleshIdx = (ring + 1) * 3;
+        const fx = art.halfFlesh.positions[fleshIdx] ?? 0;
+        const fy = art.halfFlesh.positions[fleshIdx + 1] ?? 0;
+        const fz = art.halfFlesh.positions[fleshIdx + 2] ?? 0;
+
+        // Inner cut spine (column 0) seals to x = 0, z = fleshZ.
+        const innerIdx = ring * skinCols * 3;
+        expect(art.halfSkin.positions[innerIdx] ?? 1).toBeCloseTo(0, 6);
+        expect(art.halfSkin.positions[innerIdx + 1] ?? 0).toBeCloseTo(fy, 6);
+        expect(art.halfSkin.positions[innerIdx + 2] ?? 0).toBeCloseTo(fleshZ, 6);
+
+        // Outer rim (last column) seals to the exact (fx, fy, fz) rim vertex of halfFlesh.
+        const outerIdx = (ring * skinCols + (skinCols - 1)) * 3;
+        expect(art.halfSkin.positions[outerIdx] ?? 0).toBeCloseTo(fx, 6);
+        expect(art.halfSkin.positions[outerIdx + 1] ?? 0).toBeCloseTo(fy, 6);
+        expect(art.halfSkin.positions[outerIdx + 2] ?? 0).toBeCloseTo(fz, 6);
+      }
+    }
+  });
+
+  it('generates distinct procedural RGBA textures for fruit skins, cut interiors, and juice splatters', () => {
+    const apple = authoredFruitTextures(0, 64);
+    const citrus = authoredFruitTextures(1, 64);
+    const melon = authoredFruitTextures(2, 64);
+
+    for (const texSet of [apple, citrus, melon]) {
+      for (const tex of [texSet.skin, texSet.flesh, texSet.splatter]) {
+        expect(tex.width).toBe(64);
+        expect(tex.height).toBe(64);
+        expect(tex.data).toHaveLength(64 * 64 * 4);
+      }
+      // Splatter center has non-zero alpha and outer corner is transparent.
+      const centerAlpha = texSet.splatter.data[(32 * 64 + 32) * 4 + 3] ?? 0;
+      const cornerAlpha = texSet.splatter.data[3] ?? 255;
+      expect(centerAlpha).toBeGreaterThan(150);
+      expect(cornerAlpha).toBe(0);
+    }
+
+    // Watermelon skin has both dark-green and light-green stripe pixels.
+    let darkGreen = 0;
+    let lightGreen = 0;
+    for (let i = 0; i < melon.skin.data.length; i += 4) {
+      const g = melon.skin.data[i + 1] ?? 0;
+      if (g < 130) {
+        darkGreen += 1;
+      } else if (g > 165) {
+        lightGreen += 1;
+      }
+    }
+    expect(darkGreen).toBeGreaterThan(200);
+    expect(lightGreen).toBeGreaterThan(200);
   });
 });
 
@@ -56,10 +124,14 @@ function meshIsValid(data: AuthoredMeshData): boolean {
   if (data.positions.length < 9 || data.positions.length % 3 !== 0) {
     return false;
   }
-  if (data.normals.length !== data.positions.length || data.indices.length % 3 !== 0) {
+  const vertexCount = data.positions.length / 3;
+  if (
+    data.normals.length !== data.positions.length ||
+    data.uvs.length !== vertexCount * 2 ||
+    data.indices.length % 3 !== 0
+  ) {
     return false;
   }
-  const vertexCount = data.positions.length / 3;
   for (const value of data.positions) {
     if (!Number.isFinite(value)) {
       return false;
@@ -67,6 +139,11 @@ function meshIsValid(data: AuthoredMeshData): boolean {
   }
   for (const value of data.normals) {
     if (!Number.isFinite(value)) {
+      return false;
+    }
+  }
+  for (const value of data.uvs) {
+    if (!Number.isFinite(value) || value < -0.001 || value > 1.001) {
       return false;
     }
   }

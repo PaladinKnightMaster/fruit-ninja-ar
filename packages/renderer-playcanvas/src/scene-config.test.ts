@@ -11,6 +11,8 @@ import {
   sparkPoolSize,
   sparkSlotNames,
   sparksPerHit,
+  splatterPoolSize,
+  splatterSlotNames,
   trailPoolSize,
   trailSlotNames,
 } from './scene-config';
@@ -20,6 +22,8 @@ describe('pooled visuals', () => {
     expect(fruitPoolSize).toBe(8);
     expect(hitFeedbackPoolSize).toBe(8);
     expect(flashPoolSize).toBe(hitFeedbackPoolSize);
+    expect(splatterPoolSize).toBe(hitFeedbackPoolSize);
+    expect(sparksPerHit).toBe(6);
     expect(sparkPoolSize).toBe(hitFeedbackPoolSize * sparksPerHit);
     expect(trailPoolSize).toBe(12);
     expect([...pooledVisualSlots]).toEqual([
@@ -28,11 +32,18 @@ describe('pooled visuals', () => {
       pointerSlotName,
       ...trailSlotNames,
       ...flashSlotNames,
+      ...splatterSlotNames,
       ...sparkSlotNames,
     ]);
     expect(new Set(pooledVisualSlots).size).toBe(pooledVisualSlots.length);
     expect(pooledVisualSlots.length).toBe(
-      fruitPoolSize + hitFeedbackPoolSize * 2 + 1 + trailPoolSize + flashPoolSize + sparkPoolSize,
+      fruitPoolSize +
+        hitFeedbackPoolSize * 2 +
+        1 +
+        trailPoolSize +
+        flashPoolSize +
+        splatterPoolSize +
+        sparkPoolSize,
     );
   });
 });

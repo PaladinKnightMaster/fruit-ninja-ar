@@ -45,6 +45,9 @@ export const cameraDistance = 5;
 /** World Z of the target plane. */
 export const targetPlaneZ = 0;
 
+/** World Z of a background juice splatter, behind the target and sliced halves. */
+export const splatterPlaneZ = -0.05;
+
 /** World Z of a sliced half, just in front of the whole fruit. */
 export const slicePlaneZ = 0.04;
 
@@ -107,8 +110,11 @@ export const trailPoolSize = 12;
 /** One flash per split slot. A miss does not take a flash. */
 export const flashPoolSize = hitFeedbackPoolSize;
 
-/** Sparks sharing the split slots. Two per slot, still a fixed list. */
-export const sparksPerHit = 2;
+/** One background juice splatter per split slot. */
+export const splatterPoolSize = hitFeedbackPoolSize;
+
+/** Sparks sharing the split slots. Six droplets per slot, still a fixed list. */
+export const sparksPerHit = 6;
 
 export const sparkPoolSize = hitFeedbackPoolSize * sparksPerHit;
 
@@ -177,7 +183,7 @@ export const crossSpread = 0.45;
  * burst fans around the cut rather than lining up with it, so it reads as a
  * scatter instead of a line. UNMEASURED STARTING VALUE.
  */
-export const sparkSpreadAngles: readonly number[] = [-0.7, 0.45];
+export const sparkSpreadAngles: readonly number[] = [-0.95, -0.65, -0.45, -0.25, 0.05, 0.35];
 
 /**
  * Fraction of `sparkSpeedPerMs` used along the blade. Across the blade the
@@ -200,6 +206,9 @@ export const trailMarkerRadius = 0.01;
 /** Flash radius as a multiple of the split's drawn radius. */
 export const flashRadiusScale = 1.35;
 
+/** Background splatter radius as a multiple of the split's drawn radius. */
+export const splatterRadiusScale = 2.05;
+
 /** Gameplay-space radius of one spark. Not a collider. */
 export const sparkMarkerRadius = 0.012;
 
@@ -211,6 +220,11 @@ export const trailSlotNames: readonly string[] = Array.from(
 export const flashSlotNames: readonly string[] = Array.from(
   { length: flashPoolSize },
   (_, index) => `flash-${index}`,
+);
+
+export const splatterSlotNames: readonly string[] = Array.from(
+  { length: splatterPoolSize },
+  (_, index) => `splatter-${index}`,
 );
 
 export const sparkSlotNames: readonly string[] = Array.from(
@@ -228,6 +242,7 @@ export const pooledVisualSlots: readonly string[] = Object.freeze([
   pointerSlotName,
   ...trailSlotNames,
   ...flashSlotNames,
+  ...splatterSlotNames,
   ...sparkSlotNames,
 ]);
 
@@ -236,6 +251,13 @@ export const pointerColor = { r: 0.93, g: 0.95, b: 0.98 } as const;
 export const trailColor = { r: 0.86, g: 0.93, b: 1 } as const;
 export const flashColor = { r: 1, g: 0.94, b: 0.62 } as const;
 export const sparkColor = { r: 1, g: 0.78, b: 0.28 } as const;
+
+/** Per-fruit juice droplet colors matching apple, citrus, and watermelon. */
+export const fruitJuiceColors = [
+  { r: 0.96, g: 0.36, b: 0.3 },
+  { r: 1, g: 0.62, b: 0.14 },
+  { r: 0.96, g: 0.24, b: 0.32 },
+] as const;
 
 /** Skin colors for the authored whole fruit and the outside of each half. */
 export const fruitSkinColors = [
