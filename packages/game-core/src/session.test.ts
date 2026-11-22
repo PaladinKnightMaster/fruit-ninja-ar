@@ -104,42 +104,50 @@ describe('playable session', () => {
     expect(defaultSimulationConfig.autoSpawn).toBe(false);
   });
 
-  it('launches multi-fruit salvos in distinct horizontal lanes when maxSpawnWaveSize > 1', () => {
+  it('launches multi-fruit salvos with staggered starter depths and distinct max heights when maxSpawnWaveSize > 1', () => {
     const clock = new DeterministicClock(0);
     const session = createPlayableSession({
       clock,
       random: new SeededRandomSource(3),
     });
-    const stepMs = defaultSimulationConfig.fixedStepMs * defaultSimulationConfig.maxStepsPerAdvance;
-    let multiWaveSeen = false;
+    const stepMs = defaultSimulationConfig.fixedStepMs;
+    const waveIntervals = 6;
+    const totalSteps =
+      Math.ceil((defaultSimulationConfig.spawnIntervalMs * waveIntervals + 1800) / stepMs);
+    const waves: { ids: string[]; starterYs: number[]; starterVys: number[] }[] = [];
 
-    for (let wave = 0; wave < 6; wave += 1) {
-      const waveSpawns: string[] = [];
-      for (
-        let elapsed = 0;
-        elapsed < defaultSimulationConfig.spawnIntervalMs;
-        elapsed += stepMs
-      ) {
-        clock.advance(stepMs);
-        for (const event of session.update(null)) {
-          if (event.type === 'fruit-spawned') {
-            waveSpawns.push(event.fruitId);
-          }
-        }
-      }
-      if (waveSpawns.length >= 2) {
-        multiWaveSeen = true;
-        const active = session
-          .activeFruits()
-          .filter((fruit) => waveSpawns.includes(fruit.id));
-        expect(active.length).toBe(waveSpawns.length);
-        // Fruits in the same wave spawn in separate horizontal lanes.
-        expect(Math.abs((active[0]?.position.x ?? 0) - (active[1]?.position.x ?? 0))).toBeGreaterThan(
-          0.08,
-        );
+    for (let step = 0; step < totalSteps; step += 1) {
+      clock.advance(stepMs);
+      const events = session.update(null);
+      const spawnedIds = events
+        .filter((event) => event.type === 'fruit-spawned')
+        .map((event) => event.fruitId);
+      if (spawnedIds.length >= 2) {
+        const spawnedFruits = session
+          .fruits()
+          .filter((fruit) => spawnedIds.includes(fruit.id));
+        waves.push({
+          ids: spawnedIds,
+          starterYs: spawnedFruits.map((fruit) => fruit.position.y),
+          starterVys: spawnedFruits.map((fruit) => fruit.velocity.y),
+        });
       }
     }
-    expect(multiWaveSeen).toBe(true);
+
+    expect(waves.length).toBeGreaterThan(0);
+    const recordedApexes = session.spawnApexes();
+    for (const wave of waves) {
+      expect(Math.abs((wave.starterYs[0] ?? 0) - (wave.starterYs[1] ?? 0))).toBeGreaterThan(0.05);
+      expect(Math.abs((wave.starterVys[0] ?? 0) - (wave.starterVys[1] ?? 0))).toBeGreaterThan(
+        0.00003,
+      );
+      const waveApexes = wave.ids
+        .map((id) => recordedApexes.find((entry) => entry.fruitId === id)?.apexY)
+        .filter((value): value is number => value !== undefined);
+      if (waveApexes.length >= 2) {
+        expect(Math.abs((waveApexes[0] ?? 0) - (waveApexes[1] ?? 0))).toBeGreaterThan(0.06);
+      }
+    }
   });
 
   it('removes a missed fruit from the active set and then from the world', () => {

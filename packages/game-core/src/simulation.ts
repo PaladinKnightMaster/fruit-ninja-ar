@@ -15,6 +15,7 @@ import { copyDebugCounters, createDebugCounters } from './debug-counters';
 import type { GameDebugCounters, SlashRejectReason } from './debug-counters';
 import { integrateFruitMotion } from './kinematics';
 import { copyVec, isFiniteVec } from './vec';
+import { buildWaveMotionGraph } from './wave-motion';
 
 /**
  * Recent spawn-apex rows kept by `spawnApexes`. Older rows drop.
@@ -272,42 +273,19 @@ class Simulation implements GameSimulation {
         continue;
       }
 
-      const waveRoll = this.#random.next();
-      const waveSize =
-        waveRoll < 0.34 ? 1 : waveRoll < 0.76 ? Math.min(2, maxWave) : Math.min(3, maxWave);
-      const laneSpan = (motion.spawnXMax - motion.spawnXMin) / waveSize;
-      for (let slot = 0; slot < waveSize; slot += 1) {
+      const wave = buildWaveMotionGraph(
+        motion,
+        this.#simulation.gravity,
+        this.#simulation.fixedStepMs,
+        maxWave,
+        this.#random,
+      );
+      for (const spec of wave) {
         const id = `fruit-${this.#nextId}`;
-        const laneMin = motion.spawnXMin + slot * laneSpan;
-        const spawnX = lerp(
-          laneMin + laneSpan * 0.12,
-          laneMin + laneSpan * 0.88,
-          this.#random.next(),
-        );
-        const rawVx = lerp(
-          motion.launchVelocityXMin,
-          motion.launchVelocityXMax,
-          this.#random.next(),
-        );
-        const centerBias = (0.5 - spawnX) * 0.00042;
-        const vx = Math.max(
-          motion.launchVelocityXMin,
-          Math.min(motion.launchVelocityXMax, rawVx * 0.55 + centerBias),
-        );
         this.#addFruit(id, {
-          position: {
-            x: spawnX,
-            y: motion.spawnY,
-          },
-          velocity: {
-            x: vx,
-            y: -lerp(motion.launchSpeedMin, motion.launchSpeedMax, this.#random.next()),
-          },
-          angularVelocity: lerp(
-            motion.angularVelocityMin,
-            motion.angularVelocityMax,
-            this.#random.next(),
-          ),
+          position: spec.position,
+          velocity: spec.velocity,
+          angularVelocity: spec.angularVelocity,
         });
       }
     }
