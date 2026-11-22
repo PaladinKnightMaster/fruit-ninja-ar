@@ -6,7 +6,7 @@ import type { VisionWorkerResponse } from './worker-messages';
 describe('vision worker host', () => {
   it('skips a frame that arrives during detection and does not queue it', async () => {
     const posted: VisionWorkerResponse[] = [];
-    let listener: ((event: MessageEvent) => void) | null = null;
+    let listener: ((event: MessageEvent) => void) | undefined;
     const host: IndexTipWorkerHost = {
       postMessage(message) {
         posted.push(message);
@@ -83,7 +83,7 @@ describe('vision worker host', () => {
 
   it('keeps tip visibility, hand scale, and landmarks when stamping the posted observation', async () => {
     const posted: VisionWorkerResponse[] = [];
-    let listener: ((event: MessageEvent) => void) | null = null;
+    let listener: ((event: MessageEvent) => void) | undefined;
     const host: IndexTipWorkerHost = {
       postMessage(message) {
         posted.push(message);
@@ -145,7 +145,7 @@ describe('vision worker host', () => {
 
   it('posts an error when the detector cannot be created', async () => {
     const posted: VisionWorkerResponse[] = [];
-    let listener: ((event: MessageEvent) => void) | null = null;
+    let listener: ((event: MessageEvent) => void) | undefined;
     const host: IndexTipWorkerHost = {
       postMessage(message) {
         posted.push(message);
@@ -177,7 +177,7 @@ describe('vision worker host', () => {
 
   it('posts an error when detection throws', async () => {
     const posted: VisionWorkerResponse[] = [];
-    let listener: ((event: MessageEvent) => void) | null = null;
+    let listener: ((event: MessageEvent) => void) | undefined;
     const host: IndexTipWorkerHost = {
       postMessage(message) {
         posted.push(message);

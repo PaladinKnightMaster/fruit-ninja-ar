@@ -25,16 +25,8 @@ const repoRoot = fileURLToPath(new URL('..', import.meta.url));
  * Files with pre-existing test type errors, with the count each had when this
  * baseline was taken. Every entry must shrink to zero and be deleted here.
  */
-const KNOWN_FAILING_BELOW = {
-  'packages/input-camera/src/camera-capture.test.ts': 11,
-  'packages/vision-mediapipe/src/worker-host.test.ts': 7,
-  'packages/input-camera/src/camera-provider.test.ts': 4,
-  'packages/input-replay/src/replay-provider.test.ts': 3,
-  'packages/input-mouse/src/mouse-provider.test.ts': 3,
-  'apps/web/src/camera-session.test.ts': 2,
-  'packages/game-core/src/launch-arc.test.ts': 1,
-  'packages/vision-mediapipe/src/observation.test.ts': 1,
-};
+/** @type {Record<string, number>} */
+const KNOWN_FAILING_BELOW = {};
 
 const tsc = spawnSync(
   process.platform === 'win32' ? 'npx.cmd' : 'npx',

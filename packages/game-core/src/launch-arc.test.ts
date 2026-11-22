@@ -190,7 +190,7 @@ describe('live launch arc', () => {
 
     const copy = session.spawnApexes();
     copy[0]!.apexY = 0;
-    copy.push({ fruitId: 'extra', apexY: 0 });
+    (copy as SpawnApexRecord[]).push({ fruitId: 'extra', apexY: 0 });
     expect(session.spawnApexes()).toEqual([{ fruitId: 'apple', apexY: 0.8 }]);
     expect(session.debugCounters().fruitsSpawned).toBe(1);
   });

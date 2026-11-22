@@ -22,7 +22,7 @@ describe('camera session recovery', () => {
     const button = controlButton();
     const status = controlStatus();
     const selection: CameraPointerSelection = { useCamera: false };
-    const mousePointer = { id: 'mouse' };
+    const mousePointer = { id: 'mouse' } as unknown as ReturnType<typeof camera.getLatest>;
     let errorCode = '';
 
     const camera = createCameraPointerProvider({

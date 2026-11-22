@@ -61,7 +61,7 @@ describe('camera capture', () => {
   it('does not call getUserMedia until open, then releases the stream on stop', async () => {
     const track = fakeTrack();
     let calls = 0;
-    let constraints: MediaStreamConstraints | null = null;
+    let constraints: MediaStreamConstraints | undefined;
     const video = fakeVideo();
     const parent = fakeParent();
     const capture = createCameraCapture({
@@ -117,7 +117,7 @@ describe('camera capture', () => {
 
   it('skips a video frame while the previous frame is still in flight', async () => {
     const video = fakeVideo();
-    let release: (() => void) | null = null;
+    let release: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
@@ -170,7 +170,7 @@ describe('camera capture', () => {
 
   it('falls back to new video times when requestVideoFrameCallback is missing', async () => {
     const video = fakeVideo();
-    delete video.requestVideoFrameCallback;
+    delete (video as { requestVideoFrameCallback?: unknown }).requestVideoFrameCallback;
     const queue: Array<(now: number) => void> = [];
     const seen: number[] = [];
     const capture = createCameraCapture({
@@ -278,7 +278,7 @@ interface FakeVideo {
   parentElement: HTMLElement | null;
 }
 
-function fakeVideo(): HTMLVideoElement {
+function fakeVideo(): HTMLVideoElement & FakeVideo {
   const video: FakeVideo = {
     muted: false,
     autoplay: false,
@@ -308,10 +308,10 @@ function fakeVideo(): HTMLVideoElement {
     },
     cancelVideoFrameCallback() {},
   };
-  return video as unknown as HTMLVideoElement;
+  return video as unknown as HTMLVideoElement & FakeVideo;
 }
 
-function fakeParent(): HTMLElement {
+function fakeParent(): HTMLElement & { child: Node | null } {
   const parent = {
     child: null as Node | null,
     appendChild(node: Node) {
@@ -327,5 +327,5 @@ function fakeParent(): HTMLElement {
       return node;
     },
   };
-  return parent as unknown as HTMLElement;
+  return parent as unknown as HTMLElement & { child: Node | null };
 }

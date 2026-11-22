@@ -58,7 +58,7 @@ describe('@camera-slice/input-mouse', () => {
   it('tracks a pointer inside the gameplay rectangle and derives slash speed', async () => {
     const mouse = provider();
     const states: string[] = [];
-    mouse.onStateChange((state) => {
+    mouse.onStateChange?.((state) => {
       states.push(state);
     });
     await mouse.start();
@@ -127,7 +127,7 @@ describe('@camera-slice/input-mouse', () => {
   it('clears slash eligibility when the pointer leaves or the provider stops', async () => {
     const mouse = provider();
     const states: string[] = [];
-    const unsubscribe = mouse.onStateChange((state) => {
+    const unsubscribe = mouse.onStateChange?.((state) => {
       states.push(state);
     });
     await mouse.start();
@@ -149,7 +149,7 @@ describe('@camera-slice/input-mouse', () => {
     expect(Number.isFinite(left?.position.x)).toBe(true);
     expect(Number.isFinite(left?.position.y)).toBe(true);
 
-    unsubscribe();
+    unsubscribe?.();
     await mouse.stop();
     expect(states).toEqual(['tracked', 'lost']);
   });

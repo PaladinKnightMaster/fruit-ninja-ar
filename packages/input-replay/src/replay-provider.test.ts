@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { loadReplayFixture } from './fixture';
+import type { ReplayFixture } from './fixture';
 import { packageId, createReplayPointerProvider } from './index';
 
-const slashFixture = {
+const slashFixture: ReplayFixture = {
   version: 1,
   coordinateSpace: 'normalized-game',
   samples: [
@@ -58,7 +59,7 @@ describe('@camera-slice/input-replay', () => {
       minSpeed: 0.001,
     });
     const states: string[] = [];
-    replay.onStateChange((state) => {
+    replay.onStateChange?.((state) => {
       states.push(state);
     });
 
