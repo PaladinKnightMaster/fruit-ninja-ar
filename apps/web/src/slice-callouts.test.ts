@@ -1,0 +1,102 @@
+import type { GameEvent } from '@camera-slice/contracts';
+import { describe, expect, it } from 'vitest';
+import {
+  calloutDurationMs,
+  calloutPoolSize,
+  comboWindowMs,
+  createSliceCalloutTracker,
+} from './slice-callouts';
+
+function sliceEvent(fruitId: string, x: number, y: number, timestampMs: number): GameEvent {
+  return {
+    type: 'fruit-sliced',
+    payload: {
+      fruitId,
+      timestampMs,
+      hitPoint: { x, y },
+      slashDirection: { x: 1, y: 0 },
+      slashSpeed: 1.55,
+    },
+  };
+}
+
+describe('slice callout tracker', () => {
+  it('spawns a +1 callout on a single slice and expires it after calloutDurationMs', () => {
+    const tracker = createSliceCalloutTracker();
+    const first = tracker.advance([sliceEvent('fruit-1', 0.42, 0.36, 100)], 100);
+
+    expect(first.currentStreak).toBe(1);
+    expect(first.bestCombo).toBe(1);
+    expect(first.comboBonusScore).toBe(0);
+    expect(first.callouts).toHaveLength(1);
+    expect(first.callouts[0]).toMatchObject({
+      kind: 'slice',
+      label: '+1',
+      x: 0.42,
+      y: 0.36,
+      comboSize: 1,
+    });
+
+    const expired = tracker.advance([], 100 + calloutDurationMs);
+    expect(expired.callouts).toHaveLength(0);
+  });
+
+  it('promotes rapid multi-fruit slices within comboWindowMs into a COMBO ×N! banner', () => {
+    const tracker = createSliceCalloutTracker();
+    tracker.advance([sliceEvent('fruit-1', 0.35, 0.48, 200)], 200);
+    const doubleSlice = tracker.advance(
+      [sliceEvent('fruit-2', 0.52, 0.44, 200 + comboWindowMs - 40)],
+      200 + comboWindowMs - 40,
+    );
+
+    expect(doubleSlice.currentStreak).toBe(2);
+    expect(doubleSlice.bestCombo).toBe(2);
+    expect(doubleSlice.comboBonusScore).toBe(1);
+    const comboCallout = doubleSlice.callouts.find((item) => item.kind === 'combo');
+    expect(comboCallout?.label).toBe('COMBO ×2!');
+
+    const tripleSlice = tracker.advance(
+      [sliceEvent('fruit-3', 0.64, 0.4, 200 + comboWindowMs)],
+      200 + comboWindowMs,
+    );
+    expect(tripleSlice.currentStreak).toBe(3);
+    expect(tripleSlice.bestCombo).toBe(3);
+    expect(tripleSlice.comboBonusScore).toBe(2);
+    const upgradedCombo = tripleSlice.callouts.filter((item) => item.kind === 'combo');
+    expect(upgradedCombo).toHaveLength(1);
+    expect(upgradedCombo[0]?.label).toBe('COMBO ×3!');
+  });
+
+  it('resets the active streak after comboWindowMs while preserving bestCombo for the round', () => {
+    const tracker = createSliceCalloutTracker();
+    tracker.advance(
+      [sliceEvent('fruit-1', 0.4, 0.5, 100), sliceEvent('fruit-2', 0.5, 0.5, 100)],
+      100,
+    );
+    const afterGap = tracker.advance(
+      [sliceEvent('fruit-3', 0.6, 0.5, 100 + comboWindowMs + 25)],
+      100 + comboWindowMs + 25,
+    );
+
+    expect(afterGap.currentStreak).toBe(1);
+    expect(afterGap.bestCombo).toBe(2);
+    expect(afterGap.comboBonusScore).toBe(1);
+
+    tracker.reset();
+    expect(tracker.snapshot()).toEqual({
+      callouts: [],
+      currentStreak: 0,
+      bestCombo: 0,
+      comboBonusScore: 0,
+    });
+  });
+
+  it('bounds active callouts to calloutPoolSize', () => {
+    const tracker = createSliceCalloutTracker();
+    const events = Array.from({ length: calloutPoolSize + 3 }, (_, index) =>
+      sliceEvent(`fruit-${index + 1}`, 0.5, 0.5, 500),
+    );
+    const snapshot = tracker.advance(events, 500);
+    expect(snapshot.callouts.length).toBeLessThanOrEqual(calloutPoolSize);
+  });
+});

@@ -109,6 +109,7 @@ function playableSimulationConfig(): SimulationConfig {
   return {
     ...defaultSimulationConfig,
     autoSpawn: true,
+    maxSpawnWaveSize: 3,
     fruit: { ...defaultSimulationConfig.fruit },
   };
 }

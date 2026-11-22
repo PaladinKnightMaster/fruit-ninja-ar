@@ -104,6 +104,52 @@ describe('playable session', () => {
     expect(defaultSimulationConfig.autoSpawn).toBe(false);
   });
 
+  it('launches multi-fruit salvos with staggered starter depths and distinct max heights when maxSpawnWaveSize > 1', () => {
+    const clock = new DeterministicClock(0);
+    const session = createPlayableSession({
+      clock,
+      random: new SeededRandomSource(3),
+    });
+    const stepMs = defaultSimulationConfig.fixedStepMs;
+    const waveIntervals = 6;
+    const totalSteps =
+      Math.ceil((defaultSimulationConfig.spawnIntervalMs * waveIntervals + 1800) / stepMs);
+    const waves: { ids: string[]; starterYs: number[]; starterVys: number[] }[] = [];
+
+    for (let step = 0; step < totalSteps; step += 1) {
+      clock.advance(stepMs);
+      const events = session.update(null);
+      const spawnedIds = events
+        .filter((event) => event.type === 'fruit-spawned')
+        .map((event) => event.fruitId);
+      if (spawnedIds.length >= 2) {
+        const spawnedFruits = session
+          .fruits()
+          .filter((fruit) => spawnedIds.includes(fruit.id));
+        waves.push({
+          ids: spawnedIds,
+          starterYs: spawnedFruits.map((fruit) => fruit.position.y),
+          starterVys: spawnedFruits.map((fruit) => fruit.velocity.y),
+        });
+      }
+    }
+
+    expect(waves.length).toBeGreaterThan(0);
+    const recordedApexes = session.spawnApexes();
+    for (const wave of waves) {
+      expect(Math.abs((wave.starterYs[0] ?? 0) - (wave.starterYs[1] ?? 0))).toBeGreaterThan(0.05);
+      expect(Math.abs((wave.starterVys[0] ?? 0) - (wave.starterVys[1] ?? 0))).toBeGreaterThan(
+        0.00003,
+      );
+      const waveApexes = wave.ids
+        .map((id) => recordedApexes.find((entry) => entry.fruitId === id)?.apexY)
+        .filter((value): value is number => value !== undefined);
+      if (waveApexes.length >= 2) {
+        expect(Math.abs((waveApexes[0] ?? 0) - (waveApexes[1] ?? 0))).toBeGreaterThan(0.06);
+      }
+    }
+  });
+
   it('removes a missed fruit from the active set and then from the world', () => {
     const { clock, session } = sessionWith(
       quietWorld({

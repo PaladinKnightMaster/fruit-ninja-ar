@@ -36,6 +36,7 @@ import type { DebugClientEnvironment, DebugInputMode, DebugRecordedConfig, Debug
 import { advancePlayableFrame } from './playable-frame';
 import { cameraChoiceLabel, mouseChoiceLabel, resultsSummary } from './shell-flow';
 import type { ShellPhase } from './shell-flow';
+import { createSliceCalloutTracker, mountSliceCalloutLayer } from './slice-callouts';
 
 const browserClock: GameClock = {
   nowMs(): number {
@@ -143,6 +144,8 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     const activeScene = scene;
     const cameraControls = { button: nodes.startCamera, status: nodes.cameraStatus };
     const scoreboard = mountScoreboard();
+    const calloutTracker = createSliceCalloutTracker();
+    const calloutLayer = mountSliceCalloutLayer(document.body);
     let camera: CameraPointerProvider | null = null;
     let vision: IndexTipVision | null = null;
     const selection: CameraPointerSelection = { useCamera: false };
@@ -258,7 +261,9 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       phase = 'playing';
       shownScore = 0;
       roundStartedAtMs = browserClock.nowMs();
-      scoreboard.show(0);
+      calloutTracker.reset();
+      calloutLayer.clear();
+      scoreboard.show(0, 0);
       scoreboard.setVisible(true);
       nodes.menu.hidden = true;
       nodes.results.hidden = true;
@@ -274,13 +279,19 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         return;
       }
       phase = 'results';
+      calloutLayer.clear();
       nodes.finishRound.hidden = true;
       nodes.results.hidden = false;
-      nodes.resultsSummaryNode.textContent = resultsSummary(shownScore);
+      nodes.resultsSummaryNode.textContent = resultsSummary(
+        shownScore,
+        calloutTracker.snapshot().bestCombo,
+      );
     }
 
     function showMenu(): void {
       phase = 'menu';
+      calloutTracker.reset();
+      calloutLayer.clear();
       nodes.results.hidden = true;
       nodes.menu.hidden = false;
       nodes.finishRound.hidden = true;
@@ -296,10 +307,13 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       if (phase !== 'playing' || !session) {
         return idleFrame(browserClock.nowMs());
       }
+      const frameNowMs = browserClock.nowMs();
       const latest = selectPointer(selection.useCamera, camera?.getLatest() ?? null, provider.getLatest());
-      const advanced = advancePlayableFrame(session, samples.push(latest), browserClock.nowMs());
+      const advanced = advancePlayableFrame(session, samples.push(latest), frameNowMs);
+      const callouts = calloutTracker.advance(advanced.frame.events, frameNowMs);
       shownScore = advanced.score;
-      scoreboard.show(advanced.score);
+      scoreboard.show(advanced.score, callouts.currentStreak);
+      calloutLayer.paint(callouts);
       if (recorder?.recording()) {
         recorder.noteGameplay({
           nowMs: browserClock.nowMs(),
@@ -485,7 +499,10 @@ function idleFrame(nowMs: number): SceneFrame {
  * Session score. The number changes only when `createPlayableSession` folds
  * a `fruit-sliced` event. Pointer events pass through to the canvas.
  */
-function mountScoreboard(): { show(score: number): void; setVisible(visible: boolean): void } {
+function mountScoreboard(): {
+  show(score: number, streak?: number): void;
+  setVisible(visible: boolean): void;
+} {
   const node = document.createElement('p');
   node.id = 'score';
   node.hidden = true;
@@ -493,13 +510,22 @@ function mountScoreboard(): { show(score: number): void; setVisible(visible: boo
   node.textContent = '0';
   document.body.append(node);
   let shown = Number.NaN;
+  let shownStreak = 0;
   return {
-    show(score: number): void {
-      if (!Number.isFinite(score) || score === shown) {
+    show(score: number, streak = 0): void {
+      const normalizedStreak = Number.isFinite(streak) && streak >= 2 ? Math.trunc(streak) : 0;
+      if (!Number.isFinite(score) || (score === shown && normalizedStreak === shownStreak)) {
         return;
       }
       shown = score;
-      node.textContent = String(score);
+      shownStreak = normalizedStreak;
+      if (normalizedStreak >= 2) {
+        node.dataset['comboActive'] = 'true';
+        node.textContent = `${score} · ×${normalizedStreak}`;
+      } else {
+        delete node.dataset['comboActive'];
+        node.textContent = String(score);
+      }
     },
     setVisible(visible: boolean): void {
       node.hidden = !visible;

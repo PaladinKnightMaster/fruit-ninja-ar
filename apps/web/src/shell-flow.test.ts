@@ -10,6 +10,7 @@ describe('shell flow', () => {
     expect(resultsSummary(0)).toBe('You sliced 0 fruits.');
     expect(resultsSummary(1)).toBe('You sliced 1 fruit.');
     expect(resultsSummary(4)).toBe('You sliced 4 fruits.');
+    expect(resultsSummary(6, 3)).toBe('You sliced 6 fruits. Best combo: ×3!');
     expect(resultsSummary(Number.NaN)).toBe('You sliced 0 fruits.');
   });
 

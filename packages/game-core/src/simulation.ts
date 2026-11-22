@@ -15,6 +15,7 @@ import { copyDebugCounters, createDebugCounters } from './debug-counters';
 import type { GameDebugCounters, SlashRejectReason } from './debug-counters';
 import { integrateFruitMotion } from './kinematics';
 import { copyVec, isFiniteVec } from './vec';
+import { buildWaveMotionGraph } from './wave-motion';
 
 /**
  * Recent spawn-apex rows kept by `spawnApexes`. Older rows drop.
@@ -245,24 +246,48 @@ class Simulation implements GameSimulation {
     }
     this.#spawnCreditMs += stepMs;
     const motion = this.#simulation.fruit;
+    const rawMaxWave = this.#simulation.maxSpawnWaveSize;
+    const maxWave =
+      rawMaxWave !== undefined && Number.isFinite(rawMaxWave) && rawMaxWave > 1
+        ? Math.min(4, Math.trunc(rawMaxWave))
+        : 1;
     while (this.#spawnCreditMs >= this.#simulation.spawnIntervalMs) {
       this.#spawnCreditMs -= this.#simulation.spawnIntervalMs;
-      const id = `fruit-${this.#nextId}`;
-      this.#addFruit(id, {
-        position: {
-          x: lerp(motion.spawnXMin, motion.spawnXMax, this.#random.next()),
-          y: motion.spawnY,
-        },
-        velocity: {
-          x: lerp(motion.launchVelocityXMin, motion.launchVelocityXMax, this.#random.next()),
-          y: -lerp(motion.launchSpeedMin, motion.launchSpeedMax, this.#random.next()),
-        },
-        angularVelocity: lerp(
-          motion.angularVelocityMin,
-          motion.angularVelocityMax,
-          this.#random.next(),
-        ),
-      });
+      if (maxWave === 1) {
+        const id = `fruit-${this.#nextId}`;
+        this.#addFruit(id, {
+          position: {
+            x: lerp(motion.spawnXMin, motion.spawnXMax, this.#random.next()),
+            y: motion.spawnY,
+          },
+          velocity: {
+            x: lerp(motion.launchVelocityXMin, motion.launchVelocityXMax, this.#random.next()),
+            y: -lerp(motion.launchSpeedMin, motion.launchSpeedMax, this.#random.next()),
+          },
+          angularVelocity: lerp(
+            motion.angularVelocityMin,
+            motion.angularVelocityMax,
+            this.#random.next(),
+          ),
+        });
+        continue;
+      }
+
+      const wave = buildWaveMotionGraph(
+        motion,
+        this.#simulation.gravity,
+        this.#simulation.fixedStepMs,
+        maxWave,
+        this.#random,
+      );
+      for (const spec of wave) {
+        const id = `fruit-${this.#nextId}`;
+        this.#addFruit(id, {
+          position: spec.position,
+          velocity: spec.velocity,
+          angularVelocity: spec.angularVelocity,
+        });
+      }
     }
   }
 
