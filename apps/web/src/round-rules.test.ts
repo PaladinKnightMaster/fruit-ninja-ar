@@ -1,0 +1,118 @@
+import type { GameEvent } from '@camera-slice/contracts';
+import { describe, expect, it } from 'vitest';
+import {
+  cameraWarmupGraceMs,
+  createRoundRulesTracker,
+  defaultRoundDurationMs,
+  defaultStrikeCooldownMs,
+  formatRoundClock,
+  readBestScore,
+  recordBestScore,
+} from './round-rules';
+
+function missedEvent(fruitId: string): GameEvent {
+  return {
+    type: 'fruit-missed',
+    fruitId,
+  };
+}
+
+describe('round rules tracker', () => {
+  it('counts strikes with a per-wave cooldown and ends the round at 3 strikes', () => {
+    const tracker = createRoundRulesTracker();
+    tracker.startRound(1_000);
+
+    // Two fruits from the same wave missed at the same instant count as 1 strike.
+    const firstWave = tracker.advance([missedEvent('fruit-1'), missedEvent('fruit-2')], 2_000);
+    expect(firstWave.strikes).toBe(1);
+    expect(firstWave.strikeAdded).toBe(true);
+    expect(firstWave.totalMissedFruits).toBe(2);
+    expect(firstWave.shouldEndRound).toBe(false);
+
+    // Second wave after cooldown adds strike 2.
+    const secondWave = tracker.advance(
+      [missedEvent('fruit-3')],
+      2_000 + defaultStrikeCooldownMs + 50,
+    );
+    expect(secondWave.strikes).toBe(2);
+    expect(secondWave.shouldEndRound).toBe(false);
+
+    // Third wave adds strike 3 and ends the round with reason 'strikes'.
+    const thirdWave = tracker.advance(
+      [missedEvent('fruit-4')],
+      2_000 + defaultStrikeCooldownMs * 2 + 100,
+    );
+    expect(thirdWave.strikes).toBe(3);
+    expect(thirdWave.shouldEndRound).toBe(true);
+    expect(thirdWave.endReason).toBe('strikes');
+  });
+
+  it('ends the round with time-up when the 60s countdown reaches zero', () => {
+    const tracker = createRoundRulesTracker();
+    tracker.startRound(500);
+
+    const midRound = tracker.advance([], 30_500);
+    expect(midRound.remainingMs).toBe(30_000);
+    expect(midRound.shouldEndRound).toBe(false);
+
+    const expired = tracker.advance([], 500 + defaultRoundDurationMs);
+    expect(expired.remainingMs).toBe(0);
+    expect(expired.shouldEndRound).toBe(true);
+    expect(expired.endReason).toBe('time-up');
+  });
+
+  it('waits for initial hand tracking in camera mode and pauses auto-end while debug is open', () => {
+    const tracker = createRoundRulesTracker();
+    tracker.startRound(0, { waitForTracking: true });
+
+    // Miss before hand tracking is acquired does not penalize the player.
+    const beforeTrack = tracker.advance([missedEvent('fruit-1')], 1_000, {
+      pointerTracked: false,
+    });
+    expect(beforeTrack.timerActive).toBe(false);
+    expect(beforeTrack.strikes).toBe(0);
+    expect(beforeTrack.remainingMs).toBe(defaultRoundDurationMs);
+
+    // Once hand is tracked, timer and strikes become active.
+    const tracked = tracker.advance([missedEvent('fruit-2')], 1_500, {
+      pointerTracked: true,
+    });
+    expect(tracked.timerActive).toBe(true);
+    expect(tracked.strikes).toBe(1);
+
+    // If hand never appears, warmup grace eventually activates the round.
+    tracker.startRound(0, { waitForTracking: true });
+    const afterGrace = tracker.advance([], cameraWarmupGraceMs, { pointerTracked: false });
+    expect(afterGrace.timerActive).toBe(true);
+
+    // With autoEndEnabled: false (debug panel open), 3 strikes do not force-close the round.
+    tracker.startRound(0);
+    tracker.advance([missedEvent('f1')], 1_000, { autoEndEnabled: false });
+    tracker.advance([missedEvent('f2')], 2_000, { autoEndEnabled: false });
+    const debugThird = tracker.advance([missedEvent('f3')], 3_000, { autoEndEnabled: false });
+    expect(debugThird.strikes).toBe(3);
+    expect(debugThird.endReason).toBe('strikes');
+    expect(debugThird.shouldEndRound).toBe(false);
+  });
+
+  it('formats the countdown clock and persists personal-best scores', () => {
+    expect(formatRoundClock(60_000)).toBe('1:00');
+    expect(formatRoundClock(45_100)).toBe('0:46');
+    expect(formatRoundClock(9_000)).toBe('0:09');
+    expect(formatRoundClock(0)).toBe('0:00');
+
+    const map = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        map.set(key, value);
+      },
+    };
+
+    expect(readBestScore(storage)).toBe(0);
+    expect(recordBestScore(8, storage)).toEqual({ bestScore: 8, isNewBest: true });
+    expect(recordBestScore(5, storage)).toEqual({ bestScore: 8, isNewBest: false });
+    expect(recordBestScore(14, storage)).toEqual({ bestScore: 14, isNewBest: true });
+    expect(readBestScore(storage)).toBe(14);
+  });
+});

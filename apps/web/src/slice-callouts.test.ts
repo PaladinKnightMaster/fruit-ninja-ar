@@ -98,5 +98,9 @@ describe('slice callout tracker', () => {
     );
     const snapshot = tracker.advance(events, 500);
     expect(snapshot.callouts.length).toBeLessThanOrEqual(calloutPoolSize);
+
+    const withStrike = tracker.noteStrike(550, 1, 3);
+    expect(withStrike.callouts.at(-1)?.kind).toBe('miss');
+    expect(withStrike.callouts.at(-1)?.label).toBe('✕ 1/3');
   });
 });

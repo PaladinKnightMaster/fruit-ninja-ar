@@ -34,8 +34,14 @@ import {
 } from './debug-session';
 import type { DebugClientEnvironment, DebugInputMode, DebugRecordedConfig, DebugSessionRecorder } from './debug-session';
 import { advancePlayableFrame } from './playable-frame';
+import {
+  createRoundRulesTracker,
+  mountRoundStatusHud,
+  readBestScore,
+  recordBestScore,
+} from './round-rules';
 import { cameraChoiceLabel, mouseChoiceLabel, resultsSummary } from './shell-flow';
-import type { ShellPhase } from './shell-flow';
+import type { RoundEndReason, ShellPhase } from './shell-flow';
 import { createSliceCalloutTracker, mountSliceCalloutLayer } from './slice-callouts';
 
 const browserClock: GameClock = {
@@ -144,6 +150,9 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     const activeScene = scene;
     const cameraControls = { button: nodes.startCamera, status: nodes.cameraStatus };
     const scoreboard = mountScoreboard();
+    const roundRules = createRoundRulesTracker();
+    const roundStatusHud = mountRoundStatusHud(document.body);
+    let bestScore = readBestScore();
     const calloutTracker = createSliceCalloutTracker();
     const calloutLayer = mountSliceCalloutLayer(document.body);
     let camera: CameraPointerProvider | null = null;
@@ -261,10 +270,15 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       phase = 'playing';
       shownScore = 0;
       roundStartedAtMs = browserClock.nowMs();
+      roundRules.startRound(roundStartedAtMs, {
+        waitForTracking: mode === 'camera',
+      });
       calloutTracker.reset();
       calloutLayer.clear();
       scoreboard.show(0, 0);
       scoreboard.setVisible(true);
+      roundStatusHud.paint(roundRules.snapshot(), bestScore);
+      roundStatusHud.setVisible(true);
       nodes.menu.hidden = true;
       nodes.results.hidden = true;
       nodes.finishRound.hidden = false;
@@ -274,24 +288,30 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       }
     }
 
-    function showResults(): void {
+    function showResults(endReason: RoundEndReason = 'manual'): void {
       if (phase !== 'playing') {
         return;
       }
       phase = 'results';
       calloutLayer.clear();
+      roundStatusHud.setVisible(false);
       nodes.finishRound.hidden = true;
       nodes.results.hidden = false;
-      nodes.resultsSummaryNode.textContent = resultsSummary(
-        shownScore,
-        calloutTracker.snapshot().bestCombo,
-      );
+      const recordedBest = recordBestScore(shownScore);
+      bestScore = recordedBest.bestScore;
+      nodes.resultsSummaryNode.textContent = resultsSummary(shownScore, {
+        bestCombo: calloutTracker.snapshot().bestCombo,
+        endReason,
+        bestScore: recordedBest.bestScore,
+        isNewBest: recordedBest.isNewBest,
+      });
     }
 
     function showMenu(): void {
       phase = 'menu';
       calloutTracker.reset();
       calloutLayer.clear();
+      roundStatusHud.setVisible(false);
       nodes.results.hidden = true;
       nodes.menu.hidden = false;
       nodes.finishRound.hidden = true;
@@ -310,9 +330,20 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       const frameNowMs = browserClock.nowMs();
       const latest = selectPointer(selection.useCamera, camera?.getLatest() ?? null, provider.getLatest());
       const advanced = advancePlayableFrame(session, samples.push(latest), frameNowMs);
-      const callouts = calloutTracker.advance(advanced.frame.events, frameNowMs);
+      const rulesState = roundRules.advance(advanced.frame.events, frameNowMs, {
+        pointerTracked: latest?.trackingState === 'tracked',
+        autoEndEnabled: !(debug?.visible() ?? false),
+      });
+      let callouts = calloutTracker.advance(advanced.frame.events, frameNowMs);
+      if (rulesState.strikeAdded) {
+        callouts = calloutTracker.noteStrike(frameNowMs, rulesState.strikes, rulesState.maxStrikes);
+      }
       shownScore = advanced.score;
+      if (shownScore > bestScore) {
+        bestScore = shownScore;
+      }
       scoreboard.show(advanced.score, callouts.currentStreak);
+      roundStatusHud.paint(rulesState, bestScore);
       calloutLayer.paint(callouts);
       if (recorder?.recording()) {
         recorder.noteGameplay({
@@ -360,6 +391,10 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         // debug control is off. It reads the same `PointerState` the game just
         // advanced on, in the same frame, and never mutates it.
         annotation?.paint(latest);
+      }
+      if (rulesState.shouldEndRound) {
+        publishRecording();
+        showResults(rulesState.endReason ?? 'manual');
       }
       return advanced.frame;
     });

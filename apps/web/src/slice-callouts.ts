@@ -11,7 +11,7 @@ export const calloutPoolSize = 6;
 
 export interface SliceCallout {
   id: number;
-  kind: 'slice' | 'combo';
+  kind: 'slice' | 'combo' | 'miss';
   label: string;
   /** Normalized `[0..1]` horizontal hit coordinate. */
   x: number;
@@ -32,13 +32,14 @@ export interface SliceCalloutSnapshot {
 
 export interface SliceCalloutTracker {
   advance(events: readonly GameEvent[], nowMs: number): SliceCalloutSnapshot;
+  noteStrike(nowMs: number, strikeNumber: number, maxStrikes: number): SliceCalloutSnapshot;
   reset(): void;
   snapshot(): SliceCalloutSnapshot;
 }
 
 interface StoredCallout {
   id: number;
-  kind: 'slice' | 'combo';
+  kind: 'slice' | 'combo' | 'miss';
   label: string;
   x: number;
   y: number;
@@ -179,6 +180,22 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
       return buildSnapshot(safeNowMs);
     },
 
+    noteStrike(nowMs: number, strikeNumber: number, maxStrikes: number): SliceCalloutSnapshot {
+      const safeNowMs = Number.isFinite(nowMs) ? nowMs : lastNowMs;
+      lastNowMs = safeNowMs;
+      currentStreak = 0;
+      pushCallout({
+        kind: 'miss',
+        label: `✕ ${strikeNumber}/${maxStrikes}`,
+        x: 0.5,
+        y: 0.86,
+        bornAtMs: safeNowMs,
+        comboSize: 0,
+        streakId: 0,
+      });
+      return buildSnapshot(safeNowMs);
+    },
+
     reset(): void {
       active.length = 0;
       currentStreak = 0;
@@ -232,7 +249,11 @@ export function mountSliceCalloutLayer(parent: HTMLElement): SliceCalloutLayer {
         }
         slot.hidden = false;
         slot.className =
-          callout.kind === 'combo' ? 'slice-callout slice-callout-combo' : 'slice-callout';
+          callout.kind === 'combo'
+            ? 'slice-callout slice-callout-combo'
+            : callout.kind === 'miss'
+              ? 'slice-callout slice-callout-miss'
+              : 'slice-callout';
         slot.textContent = callout.label;
         const liftPx = Math.round(callout.progress * (callout.kind === 'combo' ? 46 : 34));
         const popScale =
