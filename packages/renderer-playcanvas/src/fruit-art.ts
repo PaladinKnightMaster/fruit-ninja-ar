@@ -47,11 +47,11 @@ const appleProfile: readonly ProfilePoint[] = Array.from({ length: profileRings 
   const theta = 0.08 + t * (Math.PI - 0.16);
   const sin = Math.sin(theta);
   const cos = Math.cos(theta);
-  // Classic apple silhouette: broader upper shoulder, tapered base, and top/bottom dimple.
-  const dimple = 1 - 0.12 * Math.pow(Math.abs(cos), 3);
-  const y = -0.46 * cos * dimple;
-  const shoulder = 0.94 + 0.11 * sin - 0.08 * cos;
-  const radius = 0.49 * sin * shoulder;
+  // Classic round apple silhouette with broader upper shoulder and subtle top/bottom dimple.
+  const dimple = 1 - 0.05 * Math.pow(Math.abs(cos), 4);
+  const y = -0.495 * cos * dimple;
+  const shoulder = 0.96 + 0.07 * sin - 0.05 * cos;
+  const radius = 0.48 * sin * shoulder;
   return { y, radius };
 });
 
@@ -114,6 +114,16 @@ export function authoredSplatterDisc(): AuthoredMeshData {
     indices.push(0, step, step + 1);
   }
   return { positions, normals, uvs, indices };
+}
+
+/** Unit 1x1 front-facing quad mesh (`[-0.5, 0.5]`) for the dojo wood backdrop. */
+export function authoredBackdropQuad(): AuthoredMeshData {
+  return {
+    positions: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0],
+    normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+    uvs: [0, 0, 1, 0, 1, 1, 0, 1],
+    indices: [0, 1, 2, 0, 2, 3],
+  };
 }
 
 function lathe(

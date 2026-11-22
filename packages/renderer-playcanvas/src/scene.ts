@@ -43,6 +43,8 @@ import {
 } from './present';
 import type { ActiveFruitVisual, HitFeedbackVisual } from './present';
 import {
+  backdropPlaneZ,
+  backdropSlotName,
   backgroundColor,
   cameraDistance,
   flashColor,
@@ -244,11 +246,13 @@ export async function createMinimalMouseScene(
     const splatterMaterials = library.splatterTextures.map((texture) =>
       createSplatterMaterial(texture),
     );
+    const backdropMaterial = createBackdropMaterial(library.dojoWoodTexture);
     const juiceSparkMaterials = fruitJuiceColors.map((color) => createFlatMaterial(color));
     const pointerMaterial = createFlatMaterial(pointerColor);
-    const trailMaterial = createFlatMaterial(trailColor);
-    const flashMaterial = createFlatMaterial(flashColor);
+    const trailMaterial = createGlowMaterial(library.bladeGlowTexture, trailColor);
+    const flashMaterial = createGlowMaterial(library.bladeGlowTexture, flashColor);
     const sparkMaterial = createFlatMaterial(sparkColor);
+    const backdrop = createBackdrop(backdropSlotName, library, backdropMaterial, app);
     const fruitSlots = fruitSlotNames.map((name) => createWhole(name, library, skinMaterials, app));
     const hitSlots: HitSlot[] = hitSlotNames.map(([nameA, nameB]) => ({
       halfA: createHalf(nameA, library, skinMaterials, fleshMaterials, app),
@@ -258,8 +262,12 @@ export async function createMinimalMouseScene(
       createSplatter(name, library, splatterMaterials, app),
     );
     const pointer = createSphere(pointerSlotName, pointerMaterial, app);
-    const trailEntities = trailSlotNames.map((name) => createSphere(name, trailMaterial, app));
-    const flashEntities = flashSlotNames.map((name) => createSphere(name, flashMaterial, app));
+    const trailEntities = trailSlotNames.map((name) =>
+      createDisc(name, library, trailMaterial, app),
+    );
+    const flashEntities = flashSlotNames.map((name) =>
+      createDisc(name, library, flashMaterial, app),
+    );
     const sparkEntities = sparkSlotNames.map((name) => createSphere(name, sparkMaterial, app));
 
     let activeVisuals: readonly ActiveFruitVisual[] = [];
@@ -281,6 +289,7 @@ export async function createMinimalMouseScene(
     }
 
     function hideAll(): void {
+      hide(backdrop);
       for (const slot of fruitSlots) {
         hide(slot.entity);
       }
@@ -330,13 +339,19 @@ export async function createMinimalMouseScene(
         hideAll();
         return;
       }
+      placeBackdrop(backdrop, viewAspect);
       placeActiveFruits(fruitSlots, activeVisuals, viewAspect, library, skinMaterials);
       placeHitFeedback(hitSlots, hitVisuals, frame.nowMs, viewAspect, library, skinMaterials, fleshMaterials);
       placeSplatters(splatterSlots, hitVisuals, frame.nowMs, viewAspect, splatterMaterials);
       placeFlashes(flashEntities, hitVisuals, frame.nowMs, viewAspect);
       placeSparks(sparkEntities, hitVisuals, frame.nowMs, viewAspect, juiceSparkMaterials, sparkMaterial);
       placeTrail(trailEntities, trail, viewAspect);
-      placePointer(pointer, presentPointer(frame.pointer), viewAspect);
+      placePointer(
+        pointer,
+        presentPointer(frame.pointer),
+        viewAspect,
+        frame.pointer?.slashActive === true,
+      );
     }
 
     return {
@@ -424,6 +439,7 @@ export async function createMinimalMouseScene(
           ...fleshMaterials,
           ...splatterMaterials,
           ...juiceSparkMaterials,
+          backdropMaterial,
           pointerMaterial,
           trailMaterial,
           flashMaterial,
@@ -444,6 +460,17 @@ export async function createMinimalMouseScene(
     }
     throw error;
   }
+}
+
+function placeBackdrop(entity: Entity, aspect: number): void {
+  const worldHeight = orthoHalfHeight * 2;
+  const worldWidth = worldHeight * aspect;
+  showAt(
+    entity,
+    { x: 0, y: 0 },
+    { x: worldWidth, y: worldHeight, z: 1 },
+    backdropPlaneZ,
+  );
 }
 
 function placeActiveFruits(
@@ -707,7 +734,7 @@ function placeTrail(entities: readonly Entity[], points: readonly TrailPoint[], 
       continue;
     }
     const baseScale = sphereScaleForGameplayRadius(
-      trailMarkerRadius * (0.45 + 0.55 * pose.taper),
+      trailMarkerRadius * (0.48 + 0.72 * pose.taper),
       aspect,
       orthoHalfHeight,
       primitiveSphereRadius,
@@ -719,8 +746,8 @@ function placeTrail(entities: readonly Entity[], points: readonly TrailPoint[], 
     }
     const worldSegmentScale = (pose.length * orthoHalfHeight * 2) / primitiveSphereRadius;
     const segmentScale = {
-      x: Math.max(baseScale.x, worldSegmentScale + baseScale.y * 0.5),
-      y: baseScale.y,
+      x: Math.max(baseScale.x, worldSegmentScale + baseScale.y * 0.85),
+      y: baseScale.y * 1.15,
       z: baseScale.z,
     };
     showAt(entity, world, segmentScale, trailPlaneZ);
@@ -732,6 +759,7 @@ function placePointer(
   entity: Entity,
   visual: { visible: boolean; position: { x: number; y: number } | null },
   aspect: number,
+  slashActive = false,
 ): void {
   if (!visual.visible || !visual.position) {
     hide(entity);
@@ -739,7 +767,7 @@ function placePointer(
   }
   const world = gameplayToWorld(visual.position, aspect, orthoHalfHeight);
   const scale = sphereScaleForGameplayRadius(
-    pointerMarkerRadius,
+    pointerMarkerRadius * (slashActive ? 1.28 : 1),
     aspect,
     orthoHalfHeight,
     primitiveSphereRadius,
@@ -748,7 +776,7 @@ function placePointer(
     hide(entity);
     return;
   }
-  showAt(entity, world, scale, pointerPlaneZ);
+  showAt(entity, world, uniformFruitScale(scale), pointerPlaneZ);
 }
 
 function assignWhole(
@@ -910,6 +938,36 @@ function createSplatter(
   return { entity, decal, kind: 0 };
 }
 
+function createBackdrop(
+  name: string,
+  library: FruitMeshLibrary,
+  material: StandardMaterial,
+  app: AppBase,
+): Entity {
+  const entity = new Entity(name);
+  const quad = new MeshInstance(library.backdropQuad, material, entity);
+  entity.addComponent('render', { meshInstances: [quad] });
+  disableShadows(entity, name);
+  entity.enabled = false;
+  app.root.addChild(entity);
+  return entity;
+}
+
+function createDisc(
+  name: string,
+  library: FruitMeshLibrary,
+  material: StandardMaterial,
+  app: AppBase,
+): Entity {
+  const entity = new Entity(name);
+  const disc = new MeshInstance(library.splatterDisc, material, entity);
+  entity.addComponent('render', { meshInstances: [disc] });
+  disableShadows(entity, name);
+  entity.enabled = false;
+  app.root.addChild(entity);
+  return entity;
+}
+
 function createSphere(name: string, material: StandardMaterial, app: AppBase): Entity {
   const entity = new Entity(name);
   entity.addComponent('render', { type: 'sphere' });
@@ -978,6 +1036,35 @@ function createSplatterMaterial(texture: Texture): StandardMaterial {
   material.opacityMapChannel = 'a';
   material.blendType = BLEND_NORMAL;
   material.depthWrite = false;
+  material.useLighting = false;
+  material.cull = CULLFACE_NONE;
+  material.update();
+  return material;
+}
+
+function createGlowMaterial(
+  texture: Texture,
+  rgb: { r: number; g: number; b: number },
+): StandardMaterial {
+  const material = new StandardMaterial();
+  material.diffuse = new Color(rgb.r, rgb.g, rgb.b);
+  material.emissive = new Color(rgb.r, rgb.g, rgb.b);
+  material.emissiveMap = texture;
+  material.opacityMap = texture;
+  material.opacityMapChannel = 'a';
+  material.blendType = BLEND_NORMAL;
+  material.depthWrite = false;
+  material.useLighting = false;
+  material.cull = CULLFACE_NONE;
+  material.update();
+  return material;
+}
+
+function createBackdropMaterial(texture: Texture): StandardMaterial {
+  const material = new StandardMaterial();
+  material.diffuse = new Color(1, 1, 1);
+  material.emissive = new Color(1, 1, 1);
+  material.emissiveMap = texture;
   material.useLighting = false;
   material.cull = CULLFACE_NONE;
   material.update();

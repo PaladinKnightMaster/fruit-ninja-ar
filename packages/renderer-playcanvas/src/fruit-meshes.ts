@@ -7,9 +7,18 @@ import {
   Texture,
 } from 'playcanvas';
 import type { GraphicsDevice } from 'playcanvas';
-import { authoredFruit, authoredSplatterDisc, fruitKindCount } from './fruit-art';
+import {
+  authoredBackdropQuad,
+  authoredFruit,
+  authoredSplatterDisc,
+  fruitKindCount,
+} from './fruit-art';
 import type { AuthoredMeshData } from './fruit-art';
-import { authoredFruitTextures } from './fruit-textures';
+import {
+  authoredBladeGlowTexture,
+  authoredDojoWoodTexture,
+  authoredFruitTextures,
+} from './fruit-textures';
 import type { RgbaTextureData } from './fruit-textures';
 
 /** GPU copies of the authored fruit states and procedural textures. Created once with the scene. */
@@ -18,9 +27,12 @@ export interface FruitMeshLibrary {
   halfSkin: Mesh[];
   halfFlesh: Mesh[];
   splatterDisc: Mesh;
+  backdropQuad: Mesh;
   skinTextures: Texture[];
   fleshTextures: Texture[];
   splatterTextures: Texture[];
+  dojoWoodTexture: Texture;
+  bladeGlowTexture: Texture;
   release(): void;
 }
 
@@ -32,6 +44,9 @@ export function createFruitMeshLibrary(device: GraphicsDevice): FruitMeshLibrary
   const fleshTextures: Texture[] = [];
   const splatterTextures: Texture[] = [];
   const splatterDisc = uploadAuthoredMesh(device, authoredSplatterDisc());
+  const backdropQuad = uploadAuthoredMesh(device, authoredBackdropQuad());
+  const dojoWoodTexture = uploadRgbaTexture(device, authoredDojoWoodTexture(), ADDRESS_CLAMP_TO_EDGE);
+  const bladeGlowTexture = uploadRgbaTexture(device, authoredBladeGlowTexture(), ADDRESS_CLAMP_TO_EDGE);
   for (let kind = 0; kind < fruitKindCount; kind += 1) {
     const art = authoredFruit(kind);
     const textures = authoredFruitTextures(kind);
@@ -47,14 +62,23 @@ export function createFruitMeshLibrary(device: GraphicsDevice): FruitMeshLibrary
     halfSkin,
     halfFlesh,
     splatterDisc,
+    backdropQuad,
     skinTextures,
     fleshTextures,
     splatterTextures,
+    dojoWoodTexture,
+    bladeGlowTexture,
     release(): void {
-      for (const mesh of [...whole, ...halfSkin, ...halfFlesh, splatterDisc]) {
+      for (const mesh of [...whole, ...halfSkin, ...halfFlesh, splatterDisc, backdropQuad]) {
         releaseAuthoredMesh(mesh);
       }
-      for (const texture of [...skinTextures, ...fleshTextures, ...splatterTextures]) {
+      for (const texture of [
+        ...skinTextures,
+        ...fleshTextures,
+        ...splatterTextures,
+        dojoWoodTexture,
+        bladeGlowTexture,
+      ]) {
         texture.destroy();
       }
     },

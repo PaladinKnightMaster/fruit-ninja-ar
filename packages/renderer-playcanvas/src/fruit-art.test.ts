@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  authoredBackdropQuad,
   authoredFruit,
   authoredSplatterDisc,
   fruitKindCount,
@@ -7,7 +8,11 @@ import {
   fruitKindNames,
 } from './fruit-art';
 import type { AuthoredMeshData } from './fruit-art';
-import { authoredFruitTextures } from './fruit-textures';
+import {
+  authoredBladeGlowTexture,
+  authoredDojoWoodTexture,
+  authoredFruitTextures,
+} from './fruit-textures';
 
 describe('authored fruit', () => {
   it('builds a whole fruit and a separate sliced half for each kind', () => {
@@ -57,6 +62,7 @@ describe('authored fruit', () => {
       }
     }
     expect(meshIsValid(authoredSplatterDisc())).toBe(true);
+    expect(meshIsValid(authoredBackdropQuad())).toBe(true);
   });
 
   it('seals halfSkin directly onto the halfFlesh cut rim with no gap between skin and flesh', () => {
@@ -117,6 +123,16 @@ describe('authored fruit', () => {
     }
     expect(darkGreen).toBeGreaterThan(200);
     expect(lightGreen).toBeGreaterThan(200);
+
+    const wood = authoredDojoWoodTexture(64);
+    expect(wood.data).toHaveLength(64 * 64 * 4);
+    const woodCenterR = wood.data[(24 * 64 + 32) * 4] ?? 0;
+    expect(woodCenterR).toBeGreaterThan(40);
+    expect(woodCenterR).toBeLessThan(95);
+
+    const glow = authoredBladeGlowTexture(64);
+    expect(glow.data[(32 * 64 + 32) * 4 + 3]).toBeGreaterThan(220);
+    expect(glow.data[3]).toBe(0);
   });
 });
 

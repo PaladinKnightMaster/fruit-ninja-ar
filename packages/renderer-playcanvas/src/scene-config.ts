@@ -45,6 +45,9 @@ export const cameraDistance = 5;
 /** World Z of the target plane. */
 export const targetPlaneZ = 0;
 
+/** World Z of the wooden dojo backdrop, behind splatters and active fruit. */
+export const backdropPlaneZ = -0.12;
+
 /** World Z of a background juice splatter, behind the target and sliced halves. */
 export const splatterPlaneZ = -0.05;
 
@@ -100,6 +103,8 @@ export const hitSlotNames: readonly (readonly [string, string])[] = Array.from(
 );
 
 export const pointerSlotName = 'pointer';
+
+export const backdropSlotName = 'dojo-backdrop';
 
 /**
  * Slash ribbon samples. About 200ms of a fast swipe at 60fps.
@@ -237,6 +242,7 @@ export const sparkSlotNames: readonly string[] = Array.from(
  * append to this list.
  */
 export const pooledVisualSlots: readonly string[] = Object.freeze([
+  backdropSlotName,
   ...fruitSlotNames,
   ...hitSlotNames.flat(),
   pointerSlotName,
