@@ -245,24 +245,71 @@ class Simulation implements GameSimulation {
     }
     this.#spawnCreditMs += stepMs;
     const motion = this.#simulation.fruit;
+    const rawMaxWave = this.#simulation.maxSpawnWaveSize;
+    const maxWave =
+      rawMaxWave !== undefined && Number.isFinite(rawMaxWave) && rawMaxWave > 1
+        ? Math.min(4, Math.trunc(rawMaxWave))
+        : 1;
     while (this.#spawnCreditMs >= this.#simulation.spawnIntervalMs) {
       this.#spawnCreditMs -= this.#simulation.spawnIntervalMs;
-      const id = `fruit-${this.#nextId}`;
-      this.#addFruit(id, {
-        position: {
-          x: lerp(motion.spawnXMin, motion.spawnXMax, this.#random.next()),
-          y: motion.spawnY,
-        },
-        velocity: {
-          x: lerp(motion.launchVelocityXMin, motion.launchVelocityXMax, this.#random.next()),
-          y: -lerp(motion.launchSpeedMin, motion.launchSpeedMax, this.#random.next()),
-        },
-        angularVelocity: lerp(
-          motion.angularVelocityMin,
-          motion.angularVelocityMax,
+      if (maxWave === 1) {
+        const id = `fruit-${this.#nextId}`;
+        this.#addFruit(id, {
+          position: {
+            x: lerp(motion.spawnXMin, motion.spawnXMax, this.#random.next()),
+            y: motion.spawnY,
+          },
+          velocity: {
+            x: lerp(motion.launchVelocityXMin, motion.launchVelocityXMax, this.#random.next()),
+            y: -lerp(motion.launchSpeedMin, motion.launchSpeedMax, this.#random.next()),
+          },
+          angularVelocity: lerp(
+            motion.angularVelocityMin,
+            motion.angularVelocityMax,
+            this.#random.next(),
+          ),
+        });
+        continue;
+      }
+
+      const waveRoll = this.#random.next();
+      const waveSize =
+        waveRoll < 0.34 ? 1 : waveRoll < 0.76 ? Math.min(2, maxWave) : Math.min(3, maxWave);
+      const laneSpan = (motion.spawnXMax - motion.spawnXMin) / waveSize;
+      for (let slot = 0; slot < waveSize; slot += 1) {
+        const id = `fruit-${this.#nextId}`;
+        const laneMin = motion.spawnXMin + slot * laneSpan;
+        const spawnX = lerp(
+          laneMin + laneSpan * 0.12,
+          laneMin + laneSpan * 0.88,
           this.#random.next(),
-        ),
-      });
+        );
+        const rawVx = lerp(
+          motion.launchVelocityXMin,
+          motion.launchVelocityXMax,
+          this.#random.next(),
+        );
+        const centerBias = (0.5 - spawnX) * 0.00042;
+        const vx = Math.max(
+          motion.launchVelocityXMin,
+          Math.min(motion.launchVelocityXMax, rawVx * 0.55 + centerBias),
+        );
+        this.#addFruit(id, {
+          position: {
+            x: spawnX,
+            y: motion.spawnY,
+          },
+          velocity: {
+            x: vx,
+            y: -lerp(motion.launchSpeedMin, motion.launchSpeedMax, this.#random.next()),
+          },
+          angularVelocity: lerp(
+            motion.angularVelocityMin,
+            motion.angularVelocityMax,
+            this.#random.next(),
+          ),
+        });
+      }
     }
   }
 

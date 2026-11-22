@@ -34,6 +34,8 @@ export interface SimulationConfig {
   despawnAfterMs: number;
   spawnIntervalMs: number;
   autoSpawn: boolean;
+  /** Maximum fruits tossed in one auto-spawn wave. Defaults to 1 when omitted. */
+  maxSpawnWaveSize?: number;
   pointsPerSlice: number;
   /** Extra distance allowed beyond the swept radius so a near tangent still hits. */
   tangentTolerance: number;
