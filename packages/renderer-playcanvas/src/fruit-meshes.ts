@@ -18,6 +18,7 @@ import {
   authoredBladeGlowTexture,
   authoredDojoWoodTexture,
   authoredFruitTextures,
+  authoredShockwaveRingTexture,
 } from './fruit-textures';
 import type { RgbaTextureData } from './fruit-textures';
 
@@ -33,6 +34,7 @@ export interface FruitMeshLibrary {
   splatterTextures: Texture[];
   dojoWoodTexture: Texture;
   bladeGlowTexture: Texture;
+  shockwaveRingTexture: Texture;
   release(): void;
 }
 
@@ -47,6 +49,11 @@ export function createFruitMeshLibrary(device: GraphicsDevice): FruitMeshLibrary
   const backdropQuad = uploadAuthoredMesh(device, authoredBackdropQuad());
   const dojoWoodTexture = uploadRgbaTexture(device, authoredDojoWoodTexture(), ADDRESS_CLAMP_TO_EDGE);
   const bladeGlowTexture = uploadRgbaTexture(device, authoredBladeGlowTexture(), ADDRESS_CLAMP_TO_EDGE);
+  const shockwaveRingTexture = uploadRgbaTexture(
+    device,
+    authoredShockwaveRingTexture(),
+    ADDRESS_CLAMP_TO_EDGE,
+  );
   for (let kind = 0; kind < fruitKindCount; kind += 1) {
     const art = authoredFruit(kind);
     const textures = authoredFruitTextures(kind);
@@ -68,6 +75,7 @@ export function createFruitMeshLibrary(device: GraphicsDevice): FruitMeshLibrary
     splatterTextures,
     dojoWoodTexture,
     bladeGlowTexture,
+    shockwaveRingTexture,
     release(): void {
       for (const mesh of [...whole, ...halfSkin, ...halfFlesh, splatterDisc, backdropQuad]) {
         releaseAuthoredMesh(mesh);
@@ -78,6 +86,7 @@ export function createFruitMeshLibrary(device: GraphicsDevice): FruitMeshLibrary
         ...splatterTextures,
         dojoWoodTexture,
         bladeGlowTexture,
+        shockwaveRingTexture,
       ]) {
         texture.destroy();
       }

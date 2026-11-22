@@ -251,6 +251,25 @@ export function splatterScaleFactor(ageMs: number, durationMs: number): number |
   return 1 - ((progress - 0.1) / 0.9) * 0.42;
 }
 
+/**
+ * Rapid outward expansion factor (`0.65 -> 1.45`) for the slice shockwave flash
+ * across `flashDurationMs`.
+ */
+export function shockwaveScaleFactor(ageMs: number, durationMs: number): number | null {
+  if (
+    !Number.isFinite(ageMs) ||
+    !Number.isFinite(durationMs) ||
+    ageMs < 0 ||
+    durationMs <= 0 ||
+    ageMs > durationMs
+  ) {
+    return null;
+  }
+  const progress = ageMs / durationMs;
+  const eased = 1 - Math.pow(1 - progress, 2);
+  return 0.65 + eased * 0.8;
+}
+
 /** The slot's fan angle. A negative slot wraps instead of indexing out. */
 function spreadAngleForSlot(slot: number): number | null {
   const count = sparkSpreadAngles.length;

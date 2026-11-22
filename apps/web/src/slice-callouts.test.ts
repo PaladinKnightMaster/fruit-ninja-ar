@@ -1,10 +1,11 @@
-import type { GameEvent } from '@camera-slice/contracts';
+import type { FruitState, GameEvent } from '@camera-slice/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   calloutDurationMs,
   calloutPoolSize,
   comboWindowMs,
   createSliceCalloutTracker,
+  isCriticalCenterCut,
 } from './slice-callouts';
 
 function sliceEvent(fruitId: string, x: number, y: number, timestampMs: number): GameEvent {
@@ -110,5 +111,28 @@ describe('slice callout tracker', () => {
     const withBlitz = tracker.noteBlitz(580);
     expect(withBlitz.callouts.at(-1)?.kind).toBe('combo');
     expect(withBlitz.callouts.at(-1)?.label).toBe('FINAL BLITZ!');
+  });
+
+  it('awards a CRITICAL +2! bonus when a slice cuts through the bullseye center of a fruit', () => {
+    expect(isCriticalCenterCut({ x: 0.5, y: 0.5 }, { x: 0.5, y: 0.5 }, 0.08)).toBe(true);
+    expect(isCriticalCenterCut({ x: 0.56, y: 0.5 }, { x: 0.5, y: 0.5 }, 0.08)).toBe(false);
+
+    const tracker = createSliceCalloutTracker();
+    const fruits: FruitState[] = [
+      {
+        id: 'fruit-1',
+        type: 'target',
+        lifecycle: 'sliced',
+        position: { x: 0.5, y: 0.4 },
+        velocity: { x: 0, y: 0 },
+        rotation: 0,
+        angularVelocity: 0,
+        colliderRadius: 0.08,
+      },
+    ];
+    const snap = tracker.advance([sliceEvent('fruit-1', 0.505, 0.4, 200)], 200, fruits);
+    expect(snap.comboBonusScore).toBe(1);
+    expect(snap.comboBonusAwarded).toBe(1);
+    expect(snap.callouts[0]?.label).toBe('CRITICAL +2!');
   });
 });
