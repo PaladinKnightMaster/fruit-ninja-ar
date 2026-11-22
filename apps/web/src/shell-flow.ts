@@ -6,13 +6,51 @@ export const mouseChoiceLabel = 'Drag the cursor to slice.';
 
 export type ShellPhase = 'menu' | 'playing' | 'results';
 
+export type RoundEndReason = 'manual' | 'strikes' | 'time-up';
+
+export interface RoundResultsOptions {
+  bestCombo?: number;
+  endReason?: RoundEndReason;
+  bestScore?: number;
+  isNewBest?: boolean;
+}
+
 /** Results copy. `score` is the session total. A miss does not increase it. */
-export function resultsSummary(score: number, bestCombo = 0): string {
+export function resultsSummary(
+  score: number,
+  comboOrOptions: number | RoundResultsOptions = 0,
+): string {
   const sliced = Number.isFinite(score) && score > 0 ? Math.trunc(score) : 0;
-  const base = sliced === 1 ? 'You sliced 1 fruit.' : `You sliced ${sliced} fruits.`;
-  const streak = Number.isFinite(bestCombo) ? Math.trunc(bestCombo) : 0;
-  if (streak >= 2) {
-    return `${base} Best combo: ×${streak}!`;
+  const options: RoundResultsOptions =
+    typeof comboOrOptions === 'number' ? { bestCombo: comboOrOptions } : comboOrOptions;
+
+  let prefix = '';
+  if (options.endReason === 'strikes') {
+    prefix = 'Three misses! ';
+  } else if (options.endReason === 'time-up') {
+    prefix = 'Time up! ';
   }
-  return base;
+
+  const base = `${prefix}${sliced === 1 ? 'You sliced 1 fruit.' : `You sliced ${sliced} fruits.`}`;
+  const parts = [base];
+
+  const streak =
+    options.bestCombo !== undefined && Number.isFinite(options.bestCombo)
+      ? Math.trunc(options.bestCombo)
+      : 0;
+  if (streak >= 2) {
+    parts.push(`Best combo: ×${streak}!`);
+  }
+
+  const bestScore =
+    options.bestScore !== undefined && Number.isFinite(options.bestScore)
+      ? Math.trunc(options.bestScore)
+      : 0;
+  if (options.isNewBest && sliced > 0) {
+    parts.push('New best!');
+  } else if (bestScore > sliced) {
+    parts.push(`Best: ${bestScore}.`);
+  }
+
+  return parts.join(' ');
 }
