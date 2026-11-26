@@ -2,6 +2,18 @@
 export const packageId = '@camera-slice/input-core' as const;
 
 export {
+  comfortZoomScales,
+  computeZoomedActiveRange,
+  createComfortZoneTracker,
+  defaultAnchorAlpha,
+  defaultSlashLockStep,
+} from './comfort-zone';
+export type {
+  ComfortZoneOptions,
+  ComfortZoneTracker,
+  ComfortZoomPreset,
+} from './comfort-zone';
+export {
   copyPointerState,
   defaultPointerDeriveConfig,
   derivePointerState,

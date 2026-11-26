@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   backdropSlotName,
   bladePaletteForStreak,
+  cameraParallaxOffset,
   comboTrailColor,
   flashPoolSize,
   flashSlotNames,
@@ -66,5 +67,20 @@ describe('pooled visuals', () => {
     expect(doubleCombo.trailColor).toEqual(comboTrailColor);
     expect(doubleCombo.widthBoost).toBeGreaterThan(1);
     expect(quadCombo.widthBoost).toBeGreaterThan(doubleCombo.widthBoost);
+  });
+
+  it('computes bounded 3D camera parallax sway for tracked pointers and zeroes out when lost', () => {
+    expect(cameraParallaxOffset(null, 1.77)).toEqual({ x: 0, y: 0 });
+    expect(
+      cameraParallaxOffset({ position: { x: 0.9, y: 0.2 }, trackingState: 'lost' }, 1.5),
+    ).toEqual({ x: 0, y: 0 });
+
+    const tracked = cameraParallaxOffset(
+      { position: { x: 0.8, y: 0.2 }, trackingState: 'tracked' },
+      1.5,
+    );
+    expect(tracked.x).toBeGreaterThan(0);
+    expect(tracked.y).toBeGreaterThan(0);
+    expect(tracked.x).toBeLessThan(0.02);
   });
 });

@@ -139,6 +139,57 @@
         box-shadow: 0 0 10px rgba(255, 176, 36, 0.75);
       }
 
+      #hand-radar-hud {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        z-index: 4;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        padding: 8px;
+        background: rgba(16, 12, 9, 0.82);
+        border: 1px solid rgba(92, 225, 255, 0.36);
+        border-radius: 10px;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+        font: 700 11px/1.2 sans-serif;
+      }
+
+      #hand-radar-canvas {
+        display: block;
+        width: 132px;
+        height: 80px;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        pointer-events: none;
+      }
+
+      #hand-radar-status {
+        letter-spacing: 0.05em;
+        color: #9deeff;
+        pointer-events: none;
+      }
+
+      #hand-radar-status[data-tone='ok'] {
+        color: #67ff9f;
+      }
+
+      #hand-radar-status[data-tone='warn'] {
+        color: #ffbe42;
+      }
+
+      #hand-radar-zoom {
+        width: 100%;
+        padding: 5px 8px;
+        color: #f5f5f5;
+        background: rgba(42, 54, 72, 0.92);
+        border: 1px solid rgba(138, 198, 255, 0.42);
+        border-radius: 6px;
+        font: 700 11px/1.2 sans-serif;
+        cursor: pointer;
+      }
+
       #debug-toggle {
         position: fixed;
         left: 16px;
@@ -222,7 +273,8 @@
       #score[hidden],
       #round-hud[hidden],
       #best-score-badge[hidden],
-      #blitz-badge[hidden] {
+      #blitz-badge[hidden],
+      #hand-radar-hud[hidden] {
         display: none !important;
       }
 

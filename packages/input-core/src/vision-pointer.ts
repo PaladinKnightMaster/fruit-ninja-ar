@@ -5,6 +5,8 @@ import type {
   TrackingState,
   VisionObservation,
 } from '@camera-slice/contracts';
+import { createComfortZoneTracker } from './comfort-zone';
+import type { ComfortZoomPreset } from './comfort-zone';
 import { copyPointerState, derivePointerState } from './derive-pointer';
 import type { NormalizedPointerObservation, PointerDeriveConfig } from './derive-pointer';
 import {
@@ -15,6 +17,7 @@ import type { ExponentialFilterConfig } from './exponential-filter';
 import { createInputQualityTracker } from './input-quality';
 import type { InputQualitySnapshot } from './input-quality';
 import { imageLandmarkToNormalizedGameplay } from './mirror';
+import type { ActiveRange } from './mirror';
 import { createTrackingStateMachine } from './tracking-machine';
 import type { TrackingDecision } from './tracking-machine';
 
@@ -23,6 +26,7 @@ export interface VisionPointerProcessorOptions {
   /** Normalized gameplay units per millisecond. Same unit as `SlashConfig.minSpeed`. */
   minSpeed: number;
   filter?: ExponentialFilterConfig;
+  comfortPreset?: ComfortZoomPreset;
 }
 
 export interface VisionPointerProcessor {
@@ -38,6 +42,11 @@ export interface VisionPointerProcessor {
   getLatest(): PointerState | null;
   /** Median and p95 input age, plus the count of tracking-state changes. */
   inputQuality(): InputQualitySnapshot;
+  /** Current effective activeRange (zoomed and auto-centered when comfortPreset !== 'full'). */
+  activeRange(): ActiveRange;
+  comfortPreset(): ComfortZoomPreset;
+  setComfortPreset(preset: ComfortZoomPreset): ActiveRange;
+  recenterComfortZone(): ActiveRange;
 }
 
 /**
@@ -61,7 +70,10 @@ export function createVisionPointerProcessor(
   const filter = createExponentialPositionFilter(options.filter ?? defaultExponentialFilterConfig);
   const quality = createInputQualityTracker();
   const mirrorX = options.tracking.mirrorX;
-  const activeRange = options.tracking.activeRange;
+  const comfortZone = createComfortZoneTracker({
+    baseRange: options.tracking.activeRange,
+    preset: options.comfortPreset ?? 'full',
+  });
   let latest: PointerState | null = null;
   let held: NormalizedGameplayVec2 | null = null;
 
@@ -152,13 +164,21 @@ export function createVisionPointerProcessor(
     reset(): void {
       machine.reset();
       filter.clear();
+      comfortZone.recenter(null);
       latest = null;
       held = null;
       quality.reset();
     },
     push(observation: VisionObservation, processedTimestampMs: number): PointerState | null {
+      const dynamicRange = comfortZone.update(
+        observation.indexTip ?? null,
+        observation.handPresent,
+      );
       const gameplay = observation.indexTip
-        ? imageLandmarkToNormalizedGameplay(observation.indexTip, { mirrorX, activeRange })
+        ? imageLandmarkToNormalizedGameplay(observation.indexTip, {
+            mirrorX,
+            activeRange: dynamicRange,
+          })
         : null;
       const decision = machine.push({
         sourceTimestampMs: observation.sourceTimestampMs,
@@ -195,6 +215,20 @@ export function createVisionPointerProcessor(
     },
     inputQuality(): InputQualitySnapshot {
       return quality.snapshot();
+    },
+    activeRange(): ActiveRange {
+      return comfortZone.currentRange();
+    },
+    comfortPreset(): ComfortZoomPreset {
+      return comfortZone.preset();
+    },
+    setComfortPreset(preset: ComfortZoomPreset): ActiveRange {
+      filter.clear();
+      return comfortZone.setPreset(preset);
+    },
+    recenterComfortZone(): ActiveRange {
+      filter.clear();
+      return comfortZone.recenter();
     },
   };
 }

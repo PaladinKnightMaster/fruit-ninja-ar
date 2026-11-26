@@ -49,6 +49,7 @@ import {
   backgroundColor,
   bladePaletteForStreak,
   cameraDistance,
+  cameraParallaxOffset,
   comboPointerColor,
   comboTrailColor,
   flashColor,
@@ -286,6 +287,8 @@ export async function createMinimalMouseScene(
     let activeVisuals: readonly ActiveFruitVisual[] = [];
     let hitVisuals: readonly HitFeedbackVisual[] = [];
     let trail: TrailPoint[] = [];
+    let smoothedParallaxX = 0;
+    let smoothedParallaxY = 0;
     let started = false;
     let disposed = false;
     let reportedStepFailure = false;
@@ -368,6 +371,10 @@ export async function createMinimalMouseScene(
         hideAll();
         return;
       }
+      const targetParallax = cameraParallaxOffset(frame.pointer, viewAspect);
+      smoothedParallaxX += (targetParallax.x - smoothedParallaxX) * 0.14;
+      smoothedParallaxY += (targetParallax.y - smoothedParallaxY) * 0.14;
+      camera.setLocalPosition(smoothedParallaxX, smoothedParallaxY, cameraDistance);
       const bladePalette = bladePaletteForStreak(frame.comboStreak ?? 0);
       const activeTrailMaterial = bladePalette.comboActive ? comboTrailMaterial : trailMaterial;
       const activePointerMaterial = bladePalette.comboActive

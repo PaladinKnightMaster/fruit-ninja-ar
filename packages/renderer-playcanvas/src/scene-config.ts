@@ -42,6 +42,38 @@ export const sliceHalfSpinPerMs = 0.0045;
 /** Camera distance along +Z. The camera looks down -Z at the gameplay plane. */
 export const cameraDistance = 5;
 
+/**
+ * Maximum world-space camera parallax sway so the 3D dojo board subtly responds
+ * to hand movement without disorienting ballistic aim.
+ */
+export const cameraParallaxMaxOffset = 0.018;
+
+/**
+ * Pure presentation helper computing bounded camera parallax `(x, y)` offset
+ * from the current pointer position.
+ */
+export function cameraParallaxOffset(
+  pointer: { position: { x: number; y: number }; trackingState: string } | null,
+  aspect = 1,
+): { x: number; y: number } {
+  if (
+    !pointer ||
+    pointer.trackingState !== 'tracked' ||
+    !Number.isFinite(pointer.position.x) ||
+    !Number.isFinite(pointer.position.y) ||
+    !Number.isFinite(aspect) ||
+    !(aspect > 0)
+  ) {
+    return { x: 0, y: 0 };
+  }
+  const dx = Math.max(-0.5, Math.min(0.5, pointer.position.x - 0.5));
+  const dy = Math.max(-0.5, Math.min(0.5, 0.5 - pointer.position.y));
+  return {
+    x: dx * aspect * cameraParallaxMaxOffset,
+    y: dy * cameraParallaxMaxOffset,
+  };
+}
+
 /** World Z of the target plane. */
 export const targetPlaneZ = 0;
 
