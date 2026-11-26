@@ -45,6 +45,8 @@ export interface VisionPointerProcessor {
   /** Current effective activeRange (zoomed and auto-centered when comfortPreset !== 'full'). */
   activeRange(): ActiveRange;
   comfortPreset(): ComfortZoomPreset;
+  comfortAnchor(): { x: number; y: number };
+  comfortLocked(): boolean;
   setComfortPreset(preset: ComfortZoomPreset): ActiveRange;
   recenterComfortZone(): ActiveRange;
 }
@@ -221,6 +223,12 @@ export function createVisionPointerProcessor(
     },
     comfortPreset(): ComfortZoomPreset {
       return comfortZone.preset();
+    },
+    comfortAnchor(): { x: number; y: number } {
+      return comfortZone.anchor();
+    },
+    comfortLocked(): boolean {
+      return comfortZone.locked();
     },
     setComfortPreset(preset: ComfortZoomPreset): ActiveRange {
       filter.clear();

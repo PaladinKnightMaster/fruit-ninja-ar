@@ -50,7 +50,7 @@ export interface PreviewAnnotationOptions {
    * hand at all.
    */
   landmarks?: () => readonly NormalizedImageVec2[] | null | undefined;
-  activeRange: ActiveRange;
+  activeRange: ActiveRange | (() => ActiveRange);
   mirrorX: boolean;
 }
 
@@ -365,11 +365,15 @@ export function mountPreviewAnnotation(options: PreviewAnnotationOptions): Previ
       if (!active() || !context) {
         return;
       }
+      const currentActiveRange =
+        typeof options.activeRange === 'function'
+          ? options.activeRange()
+          : options.activeRange;
       const model = previewAnnotationModel({
         visible: true,
         previewEnabled: true,
         pointer,
-        activeRange: options.activeRange,
+        activeRange: currentActiveRange,
         mirrorX: options.mirrorX,
       });
       const size = sizeContext();
