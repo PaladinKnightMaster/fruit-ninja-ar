@@ -65,6 +65,8 @@ export interface CameraPointerProvider {
   /** Current effective activeRange (zoomed and auto-centered when comfortPreset !== 'full'). */
   activeRange(): ActiveRange;
   comfortPreset(): ComfortZoomPreset;
+  comfortAnchor(): { x: number; y: number };
+  comfortLocked(): boolean;
   setComfortPreset(preset: ComfortZoomPreset): ActiveRange;
   recenterComfortZone(): ActiveRange;
 }
@@ -286,6 +288,12 @@ export function createCameraPointerProvider(
     },
     comfortPreset(): ComfortZoomPreset {
       return processor.comfortPreset();
+    },
+    comfortAnchor(): { x: number; y: number } {
+      return processor.comfortAnchor();
+    },
+    comfortLocked(): boolean {
+      return processor.comfortLocked();
     },
     setComfortPreset(preset: ComfortZoomPreset): ActiveRange {
       return processor.setComfortPreset(preset);

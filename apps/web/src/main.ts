@@ -167,12 +167,37 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     let camera: CameraPointerProvider | null = null;
     let vision: IndexTipVision | null = null;
     let currentComfortPreset: ComfortZoomPreset = 'comfort';
+    let recenteredFlashUntilMs = 0;
     const selection: CameraPointerSelection = { useCamera: false };
+
+    function triggerComfortRecenter(): void {
+      if (!camera) {
+        return;
+      }
+      camera.recenterComfortZone();
+      recenteredFlashUntilMs = browserClock.nowMs() + 900;
+    }
+
     const handRadar = mountHandRadarHud(document.body, {
       onCyclePreset(): void {
         currentComfortPreset = nextComfortZoomPreset(currentComfortPreset);
         camera?.setComfortPreset(currentComfortPreset);
       },
+      onRecenter(): void {
+        triggerComfortRecenter();
+      },
+    });
+
+    window.addEventListener('keydown', (event) => {
+      if (
+        phase === 'playing' &&
+        selection.useCamera &&
+        camera !== null &&
+        !event.repeat &&
+        (event.key === 'c' || event.key === 'C')
+      ) {
+        triggerComfortRecenter();
+      }
     });
 
     // The camera package appends its `<video>` to the parent it is given, so the
@@ -192,7 +217,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       previewWrapper = created.wrapper;
       annotation = mountPreviewAnnotation({
         createCanvas: () => created.canvas,
-        activeRange: defaultGameConfig.tracking.activeRange,
+        activeRange: () => camera?.activeRange() ?? defaultGameConfig.tracking.activeRange,
         mirrorX: defaultGameConfig.tracking.mirrorX,
         // The hand's landmarks, for the wireframe. Debug only, per ADR-018:
         // these are never read by the pointer, collision, or confidence, and
@@ -399,6 +424,9 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
           mirrorX: defaultGameConfig.tracking.mirrorX,
           preset: camera?.comfortPreset() ?? currentComfortPreset,
           landmarks: camera?.latestLandmarks() ?? null,
+          anchor: camera?.comfortAnchor() ?? null,
+          locked: camera?.comfortLocked() ?? false,
+          recenteredFlash: browserClock.nowMs() < recenteredFlashUntilMs,
         }),
       );
       if (recorder?.recording()) {
