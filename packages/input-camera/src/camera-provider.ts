@@ -6,7 +6,12 @@ import type {
   VisionObservation,
 } from '@camera-slice/contracts';
 import { createVisionPointerProcessor } from '@camera-slice/input-core';
-import type { ExponentialFilterConfig, InputQualitySnapshot } from '@camera-slice/input-core';
+import type {
+  ActiveRange,
+  ComfortZoomPreset,
+  ExponentialFilterConfig,
+  InputQualitySnapshot,
+} from '@camera-slice/input-core';
 import { createCameraCapture } from './camera-capture';
 import type { CameraCapture, CameraFrameCounts } from './camera-capture';
 import { CameraAdapterError } from './errors';
@@ -16,6 +21,7 @@ export interface CameraPointerProviderOptions {
   /** Normalized gameplay units per millisecond. */
   minSpeed: number;
   filter?: ExponentialFilterConfig;
+  comfortPreset?: ComfortZoomPreset;
   nowMs?: () => number;
   /**
    * Vision adapter. Live `start` opens the camera only when this is set.
@@ -56,6 +62,11 @@ export interface CameraPointerProvider {
   frameCounts(): CameraFrameCounts;
   /** Median and p95 of `processedTimestampMs - sourceTimestampMs`, plus tracking transitions. */
   inputQuality(): InputQualitySnapshot;
+  /** Current effective activeRange (zoomed and auto-centered when comfortPreset !== 'full'). */
+  activeRange(): ActiveRange;
+  comfortPreset(): ComfortZoomPreset;
+  setComfortPreset(preset: ComfortZoomPreset): ActiveRange;
+  recenterComfortZone(): ActiveRange;
 }
 
 /**
@@ -71,6 +82,7 @@ export function createCameraPointerProvider(
     tracking: options.tracking,
     minSpeed: options.minSpeed,
     ...(options.filter ? { filter: options.filter } : {}),
+    ...(options.comfortPreset ? { comfortPreset: options.comfortPreset } : {}),
   });
   const listeners = new Set<(state: TrackingState) => void>();
   let capture: CameraCapture | null = null;
@@ -268,6 +280,18 @@ export function createCameraPointerProvider(
     },
     inputQuality(): InputQualitySnapshot {
       return processor.inputQuality();
+    },
+    activeRange(): ActiveRange {
+      return processor.activeRange();
+    },
+    comfortPreset(): ComfortZoomPreset {
+      return processor.comfortPreset();
+    },
+    setComfortPreset(preset: ComfortZoomPreset): ActiveRange {
+      return processor.setComfortPreset(preset);
+    },
+    recenterComfortZone(): ActiveRange {
+      return processor.recenterComfortZone();
     },
   };
   requestStop = () => {

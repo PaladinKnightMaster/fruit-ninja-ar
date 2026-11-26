@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import {
+  comfortZoomScales,
+  computeZoomedActiveRange,
+  createComfortZoneTracker,
+} from './comfort-zone';
+
+const baseRange = { top: 0.06, right: 0.08, bottom: 0.26, left: 0.08 };
+
+describe('comfort zone tracker', () => {
+  it('preserves the exact base activeRange in full (1.0x) preset', () => {
+    const tracker = createComfortZoneTracker({
+      baseRange,
+      preset: 'full',
+    });
+
+    expect(tracker.zoomScale()).toBe(1);
+    expect(tracker.currentRange()).toEqual(baseRange);
+    expect(tracker.update({ x: 0.25, y: 0.3 }, true)).toEqual(baseRange);
+  });
+
+  it('zooms the activeRange and drifts the anchor toward slow hand movement while clamping inside baseRange', () => {
+    const tracker = createComfortZoneTracker({
+      baseRange,
+      preset: 'comfort',
+      anchorAlpha: 0.2,
+    });
+
+    expect(tracker.zoomScale()).toBe(comfortZoomScales.comfort);
+    const initial = tracker.currentRange();
+    const initialWidth = 1 - initial.left - initial.right;
+    const baseWidth = 1 - baseRange.left - baseRange.right;
+    expect(initialWidth).toBeCloseTo(baseWidth / comfortZoomScales.comfort, 4);
+
+    // Slow movement toward upper-left drifts the comfort window left and up.
+    tracker.update({ x: 0.3, y: 0.25 }, true);
+    const shifted = tracker.update({ x: 0.295, y: 0.245 }, true);
+    expect(tracker.locked()).toBe(false);
+    expect(shifted.left).toBeLessThan(initial.left);
+    expect(shifted.top).toBeLessThan(initial.top);
+
+    // Extreme anchor still clamps strictly within baseRange (never enters bottom dead band).
+    const clamped = computeZoomedActiveRange(baseRange, 1.65, { x: 0.99, y: 0.99 });
+    expect(clamped.bottom).toBeGreaterThanOrEqual(baseRange.bottom);
+    expect(clamped.right).toBeGreaterThanOrEqual(baseRange.right);
+    expect(clamped.left).toBeGreaterThanOrEqual(baseRange.left);
+    expect(clamped.top).toBeGreaterThanOrEqual(baseRange.top);
+  });
+
+  it('locks the comfort-zone window during fast slash motion so coordinates do not shift mid-cut', () => {
+    const tracker = createComfortZoneTracker({
+      baseRange,
+      preset: 'wrist',
+      anchorAlpha: 0.25,
+    });
+
+    const beforeSlash = tracker.update({ x: 0.45, y: 0.4 }, true);
+    // Fast jump across the frame locks the anchor.
+    const duringSlash = tracker.update({ x: 0.75, y: 0.4 }, true);
+    expect(tracker.locked()).toBe(true);
+    expect(duringSlash).toEqual(beforeSlash);
+  });
+});

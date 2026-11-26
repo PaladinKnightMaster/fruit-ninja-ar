@@ -8,6 +8,7 @@ import type { PlayableSession } from '@camera-slice/game-core';
 import { cameraErrorMessage, createCameraPointerProvider } from '@camera-slice/input-camera';
 import type { CameraPointerProvider } from '@camera-slice/input-camera';
 import { liveAdaptiveFilterConfig } from '@camera-slice/input-core';
+import type { ComfortZoomPreset } from '@camera-slice/input-core';
 import { createMousePointerProvider, mouseTargetFromElement } from '@camera-slice/input-mouse';
 import { createFreshPointerGate, createMinimalMouseScene } from '@camera-slice/renderer-playcanvas';
 import type { FreshPointerGate, MinimalMouseScene, SceneFrame } from '@camera-slice/renderer-playcanvas';
@@ -43,6 +44,11 @@ import {
 } from './round-rules';
 import { cameraChoiceLabel, mouseChoiceLabel, resultsSummary } from './shell-flow';
 import type { RoundEndReason, ShellPhase } from './shell-flow';
+import {
+  buildHandRadarModel,
+  mountHandRadarHud,
+  nextComfortZoomPreset,
+} from './hand-radar';
 import { createSliceCalloutTracker, mountSliceCalloutLayer } from './slice-callouts';
 
 const browserClock: GameClock = {
@@ -160,7 +166,14 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     const calloutLayer = mountSliceCalloutLayer(document.body);
     let camera: CameraPointerProvider | null = null;
     let vision: IndexTipVision | null = null;
+    let currentComfortPreset: ComfortZoomPreset = 'comfort';
     const selection: CameraPointerSelection = { useCamera: false };
+    const handRadar = mountHandRadarHud(document.body, {
+      onCyclePreset(): void {
+        currentComfortPreset = nextComfortZoomPreset(currentComfortPreset);
+        camera?.setComfortPreset(currentComfortPreset);
+      },
+    });
 
     // The camera package appends its `<video>` to the parent it is given, so the
     // wrapper is that parent and the annotation canvas is positioned over it.
@@ -301,6 +314,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       phase = 'results';
       calloutLayer.clear();
       roundStatusHud.setVisible(false);
+      handRadar.setVisible(false);
       nodes.finishRound.hidden = true;
       nodes.results.hidden = false;
       const calloutSnapshot = calloutTracker.snapshot();
@@ -323,6 +337,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       calloutTracker.reset();
       calloutLayer.clear();
       roundStatusHud.setVisible(false);
+      handRadar.setVisible(false);
       nodes.results.hidden = true;
       nodes.menu.hidden = false;
       nodes.finishRound.hidden = true;
@@ -375,6 +390,17 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       scoreboard.show(shownScore, callouts.currentStreak);
       roundStatusHud.paint(rulesState, bestScore);
       calloutLayer.paint(callouts);
+      handRadar.paint(
+        buildHandRadarModel({
+          visible: selection.useCamera && camera !== null,
+          pointer: latest,
+          activeRange: camera?.activeRange() ?? defaultGameConfig.tracking.activeRange,
+          baseBottomInset: defaultGameConfig.tracking.activeRange.bottom,
+          mirrorX: defaultGameConfig.tracking.mirrorX,
+          preset: camera?.comfortPreset() ?? currentComfortPreset,
+          landmarks: camera?.latestLandmarks() ?? null,
+        }),
+      );
       if (recorder?.recording()) {
         recorder.noteGameplay({
           nowMs: browserClock.nowMs(),
@@ -442,6 +468,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         cameraControls,
         selection,
         cameraPreview?.enabled() ?? false,
+        currentComfortPreset,
         (nextCamera, nextVision) => {
           camera = nextCamera;
           vision = nextVision;
@@ -620,6 +647,7 @@ async function enableCamera(
   controls: { button: HTMLButtonElement; status: HTMLParagraphElement },
   selection: CameraPointerSelection,
   debugPreview: boolean,
+  comfortPreset: ComfortZoomPreset,
   onReady: (camera: CameraPointerProvider, vision: IndexTipVision) => void,
   onReleased: () => void,
   /**
@@ -638,6 +666,7 @@ async function enableCamera(
     tracking: defaultGameConfig.tracking,
     minSpeed: defaultGameConfig.slash.minSpeed,
     filter: liveAdaptiveFilterConfig,
+    comfortPreset,
     idealFrameRate: 60,
     debugPreview,
     // Only supply the parent in dev. In production there is no wrapper, and
