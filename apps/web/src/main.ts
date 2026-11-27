@@ -381,14 +381,26 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       const frameNowMs = browserClock.nowMs();
       const latest = selectPointer(selection.useCamera, camera?.getLatest() ?? null, provider.getLatest());
       const advanced = advancePlayableFrame(session, samples.push(latest), frameNowMs);
+      const allFruits = session.fruits();
+      const specialEffects = session.specialEffectState();
+      const bombHitThisFrame = advanced.frame.events.some((event) => {
+        if (event.type !== 'fruit-sliced') {
+          return false;
+        }
+        const matched = allFruits.find((item) => item.id === event.payload.fruitId);
+        return matched?.type === 'bomb' || event.payload.fruitId.startsWith('bomb-');
+      });
       const rulesState = roundRules.advance(advanced.frame.events, frameNowMs, {
         pointerTracked: latest?.trackingState === 'tracked',
         autoEndEnabled: !(debug?.visible() ?? false),
+        freezeActive: specialEffects.freezeActive,
+        frenzyActive: specialEffects.frenzyActive,
+        bombHit: bombHitThisFrame,
       });
       let callouts = calloutTracker.advance(
         advanced.frame.events,
         frameNowMs,
-        session.fruits(),
+        allFruits,
       );
       if (callouts.comboBonusAwarded > 0) {
         activeScene.playComboFanfare(callouts.currentStreak);

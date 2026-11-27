@@ -189,6 +189,48 @@ export function sliceSoundProfile(
       comboStep: clampedCombo,
     };
   }
+  if (kind === 5) {
+    // Bomb detonation: deep bass thump + fiery crackle.
+    return {
+      kind,
+      durationSeconds: 0.28,
+      bodyStartHz: 118,
+      bodyEndHz: 34,
+      splashCutoffStartHz: 960,
+      splashCutoffEndHz: 180,
+      peakGain: 0.088,
+      chimeHz: 110,
+      comboStep: 0,
+    };
+  }
+  if (kind === 6) {
+    // Freeze crystal: high shimmering ice-chime sweep.
+    return {
+      kind,
+      durationSeconds: 0.22,
+      bodyStartHz: 620 * brightBoost,
+      bodyEndHz: 1180,
+      splashCutoffStartHz: 3200,
+      splashCutoffEndHz: 1650,
+      peakGain: 0.072,
+      chimeHz: 1318.5,
+      comboStep: Math.max(1, clampedCombo),
+    };
+  }
+  if (kind === 7) {
+    // Frenzy star-fruit: bright ascending golden arpeggio burst.
+    return {
+      kind,
+      durationSeconds: 0.21,
+      bodyStartHz: 440 * brightBoost,
+      bodyEndHz: 880,
+      splashCutoffStartHz: 2650,
+      splashCutoffEndHz: 1120,
+      peakGain: 0.076,
+      chimeHz: 1046.5,
+      comboStep: Math.max(2, clampedCombo),
+    };
+  }
   // Apple: crisp, snappy bite.
   return {
     kind: 0,

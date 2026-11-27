@@ -289,6 +289,7 @@ export async function createMinimalMouseScene(
     let trail: TrailPoint[] = [];
     let smoothedParallaxX = 0;
     let smoothedParallaxY = 0;
+    let bombShakeUntilMs = 0;
     let started = false;
     let disposed = false;
     let reportedStepFailure = false;
@@ -371,10 +372,26 @@ export async function createMinimalMouseScene(
         hideAll();
         return;
       }
+      for (const event of frame.events) {
+        if (
+          event.type === 'fruit-sliced' &&
+          fruitKindIndex(event.payload.fruitId) === 5
+        ) {
+          bombShakeUntilMs = frame.nowMs + 260;
+        }
+      }
       const targetParallax = cameraParallaxOffset(frame.pointer, viewAspect);
       smoothedParallaxX += (targetParallax.x - smoothedParallaxX) * 0.14;
       smoothedParallaxY += (targetParallax.y - smoothedParallaxY) * 0.14;
-      camera.setLocalPosition(smoothedParallaxX, smoothedParallaxY, cameraDistance);
+      let shakeX = 0;
+      let shakeY = 0;
+      if (frame.nowMs < bombShakeUntilMs) {
+        const decay = (bombShakeUntilMs - frame.nowMs) / 260;
+        const mag = 0.014 * decay;
+        shakeX = Math.sin(frame.nowMs * 0.095) * mag;
+        shakeY = Math.cos(frame.nowMs * 0.125) * mag;
+      }
+      camera.setLocalPosition(smoothedParallaxX + shakeX, smoothedParallaxY + shakeY, cameraDistance);
       const bladePalette = bladePaletteForStreak(frame.comboStreak ?? 0);
       const activeTrailMaterial = bladePalette.comboActive ? comboTrailMaterial : trailMaterial;
       const activePointerMaterial = bladePalette.comboActive
@@ -564,7 +581,7 @@ function placeActiveFruits(
       hide(slot.entity);
       continue;
     }
-    assignWhole(slot, fruitKindIndex(visual.fruitId), library, skins);
+    assignWhole(slot, fruitKindIndex(visual.fruitId, visual.fruitType), library, skins);
     const scale = sphereScaleForGameplayRadius(
       visual.colliderRadius,
       aspect,
@@ -602,7 +619,7 @@ function placeHitFeedback(
       hide(slot.halfB.entity);
       continue;
     }
-    const kind = fruitKindIndex(visual.fruitId);
+    const kind = fruitKindIndex(visual.fruitId, visual.fruitType);
     assignHalf(slot.halfA, kind, library, skins, flesh);
     assignHalf(slot.halfB, kind, library, skins, flesh);
     const scale = sphereScaleForGameplayRadius(
@@ -677,7 +694,7 @@ function placeSplatters(
       hide(slot.entity);
       continue;
     }
-    assignSplatter(slot, fruitKindIndex(visual.fruitId), splatters);
+    assignSplatter(slot, fruitKindIndex(visual.fruitId, visual.fruitType), splatters);
     const baseScale = sphereScaleForGameplayRadius(
       visual.colliderRadius * splatterRadiusScale * factor,
       aspect,
@@ -792,7 +809,8 @@ function placeSparks(
       continue;
     }
     if (entity.render) {
-      entity.render.material = juiceMaterials[fruitKindIndex(visual.fruitId)] ?? fallbackMaterial;
+      entity.render.material =
+        juiceMaterials[fruitKindIndex(visual.fruitId, visual.fruitType)] ?? fallbackMaterial;
     }
     showAt(entity, world, scale, sparkPlaneZ);
   }

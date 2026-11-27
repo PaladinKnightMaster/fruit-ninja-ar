@@ -33,6 +33,12 @@ export interface RoundAdvanceOptions {
   pointerTracked?: boolean;
   /** False while the developer debug panel is open so capture sessions are not cut short. */
   autoEndEnabled?: boolean;
+  /** True while Freeze slow-motion is active, pausing the 60s countdown clock. */
+  freezeActive?: boolean;
+  /** True while Frenzy rapid-burst is active, displayed in the HUD badge bar. */
+  frenzyActive?: boolean;
+  /** True when a Dojo Bomb was sliced on this frame, adding 1 strike (`✕`) immediately. */
+  bombHit?: boolean;
 }
 
 export interface RoundRulesSnapshot {
@@ -45,6 +51,8 @@ export interface RoundRulesSnapshot {
   readonly timerActive: boolean;
   readonly blitzActive: boolean;
   readonly blitzEntered: boolean;
+  readonly freezeActive: boolean;
+  readonly frenzyActive: boolean;
   readonly shouldEndRound: boolean;
   readonly endReason: RoundEndReason | null;
 }
@@ -68,6 +76,9 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
   let strikeAdded = false;
   let blitzEntered = false;
   let blitzAnnounced = false;
+  let freezeActive = false;
+  let frenzyActive = false;
+  let frozenAccumulatedMs = 0;
   let totalMissedFruits = 0;
   let roundStartedAtMs = 0;
   let activeStartedAtMs: number | null = 0;
@@ -79,7 +90,7 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
     if (activeStartedAtMs === null) {
       return roundDurationMs;
     }
-    const elapsed = Math.max(0, nowMs - activeStartedAtMs);
+    const elapsed = Math.max(0, nowMs - activeStartedAtMs - frozenAccumulatedMs);
     return Math.max(0, roundDurationMs - elapsed);
   }
 
@@ -99,6 +110,8 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
       timerActive,
       blitzActive,
       blitzEntered,
+      freezeActive,
+      frenzyActive,
       shouldEndRound,
       endReason,
     };
@@ -111,6 +124,9 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
       strikeAdded = false;
       blitzEntered = false;
       blitzAnnounced = false;
+      freezeActive = false;
+      frenzyActive = false;
+      frozenAccumulatedMs = 0;
       totalMissedFruits = 0;
       roundStartedAtMs = safeNow;
       activeStartedAtMs = options?.waitForTracking ? null : safeNow;
@@ -124,10 +140,14 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
       nowMs: number,
       options?: RoundAdvanceOptions,
     ): RoundRulesSnapshot {
+      const prevNow = lastNowMs;
       const safeNow = Number.isFinite(nowMs) ? nowMs : lastNowMs;
+      const dtMs = Math.max(0, safeNow - prevNow);
       lastNowMs = safeNow;
       strikeAdded = false;
       blitzEntered = false;
+      freezeActive = Boolean(options?.freezeActive);
+      frenzyActive = Boolean(options?.frenzyActive);
       const autoEndEnabled = options?.autoEndEnabled ?? true;
 
       if (
@@ -138,6 +158,14 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
       }
 
       if (activeStartedAtMs !== null) {
+        if (freezeActive && dtMs > 0) {
+          frozenAccumulatedMs += dtMs;
+        }
+        if (options?.bombHit && strikes < maxStrikes) {
+          lastStrikeAtMs = safeNow;
+          strikes += 1;
+          strikeAdded = true;
+        }
         for (const event of events) {
           if (event.type !== 'fruit-missed') {
             continue;
@@ -273,12 +301,29 @@ export function mountRoundStatusHud(parent: HTMLElement, maxStrikes = defaultMax
   blitzNode.textContent = 'BLITZ';
   blitzNode.hidden = true;
 
-  container.append(timerNode, strikesNode, blitzNode, bestNode);
-  parent.append(container);
+  const freezeNode = document.createElement('span');
+  freezeNode.id = 'freeze-badge';
+  freezeNode.textContent = 'FREEZE';
+  freezeNode.hidden = true;
+
+  const frenzyNode = document.createElement('span');
+  frenzyNode.id = 'frenzy-badge';
+  frenzyNode.textContent = 'FRENZY';
+  frenzyNode.hidden = true;
+
+  const frostVignette = document.createElement('div');
+  frostVignette.id = 'freeze-vignette';
+  frostVignette.hidden = true;
+  frostVignette.setAttribute('aria-hidden', 'true');
+
+  container.append(timerNode, strikesNode, freezeNode, frenzyNode, blitzNode, bestNode);
+  parent.append(frostVignette, container);
 
   let lastClockText = '';
   let lastUrgent = false;
   let lastBlitz = false;
+  let lastFreeze = false;
+  let lastFrenzy = false;
   let lastStrikes = -1;
   let lastBest = -1;
 
@@ -301,6 +346,20 @@ export function mountRoundStatusHud(parent: HTMLElement, maxStrikes = defaultMax
       if (snapshot.blitzActive !== lastBlitz) {
         lastBlitz = snapshot.blitzActive;
         blitzNode.hidden = !snapshot.blitzActive;
+      }
+      if (snapshot.freezeActive !== lastFreeze) {
+        lastFreeze = snapshot.freezeActive;
+        freezeNode.hidden = !snapshot.freezeActive;
+        frostVignette.hidden = !snapshot.freezeActive;
+        if (snapshot.freezeActive) {
+          timerNode.dataset['frozen'] = 'true';
+        } else {
+          delete timerNode.dataset['frozen'];
+        }
+      }
+      if (snapshot.frenzyActive !== lastFrenzy) {
+        lastFrenzy = snapshot.frenzyActive;
+        frenzyNode.hidden = !snapshot.frenzyActive;
       }
 
       if (snapshot.strikes !== lastStrikes) {
@@ -325,6 +384,11 @@ export function mountRoundStatusHud(parent: HTMLElement, maxStrikes = defaultMax
     },
     setVisible(visible: boolean): void {
       container.hidden = !visible;
+      if (!visible) {
+        frostVignette.hidden = true;
+        lastFreeze = false;
+        lastFrenzy = false;
+      }
     },
   };
 }

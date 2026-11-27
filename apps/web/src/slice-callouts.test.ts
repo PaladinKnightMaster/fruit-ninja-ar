@@ -135,4 +135,20 @@ describe('slice callout tracker', () => {
     expect(snap.comboBonusAwarded).toBe(1);
     expect(snap.callouts[0]?.label).toBe('CRITICAL +2!');
   });
+
+  it('emits dedicated callouts for bomb, freeze, and frenzy targets and resets streak on bomb hit', () => {
+    const tracker = createSliceCalloutTracker();
+    tracker.advance([sliceEvent('fruit-1', 0.4, 0.5, 100)], 100);
+    expect(tracker.snapshot().currentStreak).toBe(1);
+
+    const afterBomb = tracker.advance([sliceEvent('bomb-2', 0.5, 0.5, 140)], 140);
+    expect(afterBomb.currentStreak).toBe(0);
+    expect(afterBomb.callouts.at(-1)?.label).toBe('BOMB! -5');
+
+    const afterFreeze = tracker.advance([sliceEvent('freeze-3', 0.55, 0.4, 220)], 220);
+    expect(afterFreeze.callouts.at(-1)?.label).toBe('FREEZE! SLOW-MO');
+
+    const afterFrenzy = tracker.advance([sliceEvent('frenzy-4', 0.6, 0.4, 300)], 300);
+    expect(afterFrenzy.callouts.some((c) => c.label === 'FRENZY! BURST')).toBe(true);
+  });
 });

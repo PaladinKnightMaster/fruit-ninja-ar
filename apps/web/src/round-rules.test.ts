@@ -128,4 +128,23 @@ describe('round rules tracker', () => {
     expect(recordBestScore(14, storage)).toEqual({ bestScore: 14, isNewBest: true });
     expect(readBestScore(storage)).toBe(14);
   });
+
+  it('pauses the 60s countdown while freezeActive is true and adds a strike on bombHit', () => {
+    const tracker = createRoundRulesTracker();
+    tracker.startRound(1_000);
+
+    const beforeFreeze = tracker.advance([], 11_000);
+    expect(beforeFreeze.remainingMs).toBe(50_000);
+
+    // 4 seconds while freezeActive = true do not reduce remainingMs.
+    const duringFreeze = tracker.advance([], 15_000, { freezeActive: true });
+    expect(duringFreeze.freezeActive).toBe(true);
+    expect(duringFreeze.remainingMs).toBe(50_000);
+
+    // Bomb hit adds 1 strike immediately.
+    const afterBomb = tracker.advance([], 16_000, { freezeActive: false, bombHit: true });
+    expect(afterBomb.strikes).toBe(1);
+    expect(afterBomb.strikeAdded).toBe(true);
+    expect(afterBomb.remainingMs).toBe(49_000);
+  });
 });

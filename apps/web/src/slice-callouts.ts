@@ -161,6 +161,38 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
         if (event.type !== 'fruit-sliced') {
           continue;
         }
+        const x = clamp01(event.payload.hitPoint.x);
+        const y = clamp01(event.payload.hitPoint.y);
+        const matchedFruit = fruits?.find((item) => item.id === event.payload.fruitId);
+        const fruitType = matchedFruit?.type;
+        const isBomb =
+          fruitType === 'bomb' ||
+          event.payload.fruitId.startsWith('bomb-') ||
+          event.payload.fruitId === 'bomb';
+        const isFreeze =
+          fruitType === 'freeze' ||
+          event.payload.fruitId.startsWith('freeze-') ||
+          event.payload.fruitId === 'freeze';
+        const isFrenzy =
+          fruitType === 'frenzy' ||
+          event.payload.fruitId.startsWith('frenzy-') ||
+          event.payload.fruitId === 'frenzy';
+
+        if (isBomb) {
+          currentStreak = 0;
+          lastSliceAtMs = Number.NEGATIVE_INFINITY;
+          pushCallout({
+            kind: 'miss',
+            label: 'BOMB! -5',
+            x,
+            y,
+            bornAtMs: safeNowMs,
+            comboSize: 0,
+            streakId: 0,
+          });
+          continue;
+        }
+
         if (safeNowMs - lastSliceAtMs <= comboWindowMs) {
           currentStreak += 1;
         } else {
@@ -172,10 +204,9 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
           bestCombo = currentStreak;
         }
 
-        const x = clamp01(event.payload.hitPoint.x);
-        const y = clamp01(event.payload.hitPoint.y);
-        const matchedFruit = fruits?.find((item) => item.id === event.payload.fruitId);
         const isCritical =
+          !isFreeze &&
+          !isFrenzy &&
           matchedFruit !== undefined &&
           isCriticalCenterCut(
             event.payload.hitPoint,
@@ -188,13 +219,21 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
           comboBonusAwarded += 1;
         }
 
+        const sliceLabel = isFreeze
+          ? 'FREEZE! SLOW-MO'
+          : isFrenzy
+            ? 'FRENZY! BURST'
+            : isCritical
+              ? 'CRITICAL +2!'
+              : '+1';
+
         pushCallout({
-          kind: isCritical ? 'combo' : 'slice',
-          label: isCritical ? 'CRITICAL +2!' : '+1',
+          kind: isFreeze || isFrenzy || isCritical ? 'combo' : 'slice',
+          label: sliceLabel,
           x,
           y,
           bornAtMs: safeNowMs,
-          comboSize: isCritical ? 2 : 1,
+          comboSize: isFreeze || isFrenzy ? 3 : isCritical ? 2 : 1,
           streakId,
         });
 
