@@ -44,6 +44,8 @@ export interface RoundAdvanceOptions {
 export interface RoundRulesSnapshot {
   readonly strikes: number;
   readonly maxStrikes: number;
+  readonly strikesEnabled: boolean;
+  readonly timerEnabled: boolean;
   readonly strikeAdded: boolean;
   readonly totalMissedFruits: number;
   readonly remainingMs: number;
@@ -57,8 +59,15 @@ export interface RoundRulesSnapshot {
   readonly endReason: RoundEndReason | null;
 }
 
+export interface RoundStartOptions {
+  waitForTracking?: boolean;
+  roundDurationMs?: number;
+  strikesEnabled?: boolean;
+  timerEnabled?: boolean;
+}
+
 export interface RoundRulesTracker {
-  startRound(nowMs: number, options?: { waitForTracking?: boolean }): void;
+  startRound(nowMs: number, options?: RoundStartOptions): void;
   advance(
     events: readonly GameEvent[],
     nowMs: number,
@@ -69,9 +78,15 @@ export interface RoundRulesTracker {
 
 export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTracker {
   const maxStrikes = Math.max(1, Math.trunc(config?.maxStrikes ?? defaultMaxStrikes));
-  const roundDurationMs = Math.max(1_000, Math.trunc(config?.roundDurationMs ?? defaultRoundDurationMs));
+  const defaultDuration = Math.max(
+    1_000,
+    Math.trunc(config?.roundDurationMs ?? defaultRoundDurationMs),
+  );
   const strikeCooldownMs = Math.max(0, Math.trunc(config?.strikeCooldownMs ?? defaultStrikeCooldownMs));
 
+  let roundDurationMs = defaultDuration;
+  let strikesEnabled = true;
+  let timerEnabled = true;
   let strikes = 0;
   let strikeAdded = false;
   let blitzEntered = false;
@@ -87,6 +102,9 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
   let endReason: RoundEndReason | null = null;
 
   function computeRemainingMs(nowMs: number): number {
+    if (!timerEnabled) {
+      return roundDurationMs;
+    }
     if (activeStartedAtMs === null) {
       return roundDurationMs;
     }
@@ -98,11 +116,14 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
     const remainingMs = computeRemainingMs(nowMs);
     const timerActive = activeStartedAtMs !== null;
     const blitzThresholdMs = Math.min(defaultBlitzRemainingMs, Math.floor(roundDurationMs * 0.35));
-    const blitzActive = timerActive && remainingMs > 0 && remainingMs <= blitzThresholdMs;
+    const blitzActive =
+      timerEnabled && timerActive && remainingMs > 0 && remainingMs <= blitzThresholdMs;
     const shouldEndRound = autoEndEnabled && endReason !== null;
     return {
       strikes,
       maxStrikes,
+      strikesEnabled,
+      timerEnabled,
       strikeAdded,
       totalMissedFruits,
       remainingMs,
@@ -118,8 +139,14 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
   }
 
   return {
-    startRound(nowMs: number, options?: { waitForTracking?: boolean }): void {
+    startRound(nowMs: number, options?: RoundStartOptions): void {
       const safeNow = Number.isFinite(nowMs) ? nowMs : 0;
+      roundDurationMs =
+        options?.roundDurationMs !== undefined && Number.isFinite(options.roundDurationMs)
+          ? Math.max(1_000, Math.trunc(options.roundDurationMs))
+          : defaultDuration;
+      strikesEnabled = options?.strikesEnabled ?? true;
+      timerEnabled = options?.timerEnabled ?? true;
       strikes = 0;
       strikeAdded = false;
       blitzEntered = false;
@@ -161,7 +188,7 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
         if (freezeActive && dtMs > 0) {
           frozenAccumulatedMs += dtMs;
         }
-        if (options?.bombHit && strikes < maxStrikes) {
+        if (strikesEnabled && options?.bombHit && strikes < maxStrikes) {
           lastStrikeAtMs = safeNow;
           strikes += 1;
           strikeAdded = true;
@@ -171,7 +198,11 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
             continue;
           }
           totalMissedFruits += 1;
-          if (safeNow - lastStrikeAtMs >= strikeCooldownMs && strikes < maxStrikes) {
+          if (
+            strikesEnabled &&
+            safeNow - lastStrikeAtMs >= strikeCooldownMs &&
+            strikes < maxStrikes
+          ) {
             lastStrikeAtMs = safeNow;
             strikes += 1;
             strikeAdded = true;
@@ -180,14 +211,19 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
 
         const remainingMs = computeRemainingMs(safeNow);
         const blitzThresholdMs = Math.min(defaultBlitzRemainingMs, Math.floor(roundDurationMs * 0.35));
-        if (!blitzAnnounced && remainingMs > 0 && remainingMs <= blitzThresholdMs) {
+        if (
+          timerEnabled &&
+          !blitzAnnounced &&
+          remainingMs > 0 &&
+          remainingMs <= blitzThresholdMs
+        ) {
           blitzAnnounced = true;
           blitzEntered = true;
         }
         if (endReason === null) {
-          if (strikes >= maxStrikes) {
+          if (strikesEnabled && strikes >= maxStrikes) {
             endReason = 'strikes';
-          } else if (remainingMs <= 0) {
+          } else if (timerEnabled && remainingMs <= 0) {
             endReason = 'time-up';
           }
         }
@@ -325,16 +361,18 @@ export function mountRoundStatusHud(parent: HTMLElement, maxStrikes = defaultMax
   let lastFreeze = false;
   let lastFrenzy = false;
   let lastStrikes = -1;
+  let lastStrikesVisible = true;
   let lastBest = -1;
 
   return {
     paint(snapshot: RoundRulesSnapshot, bestScore: number): void {
-      const clockText = formatRoundClock(snapshot.remainingMs);
+      const clockText = snapshot.timerEnabled ? formatRoundClock(snapshot.remainingMs) : 'ENDLESS';
       if (clockText !== lastClockText) {
         lastClockText = clockText;
         timerNode.textContent = clockText;
       }
-      const urgent = snapshot.remainingMs > 0 && snapshot.remainingMs <= 10_000;
+      const urgent =
+        snapshot.timerEnabled && snapshot.remainingMs > 0 && snapshot.remainingMs <= 10_000;
       if (urgent !== lastUrgent) {
         lastUrgent = urgent;
         if (urgent) {
@@ -342,6 +380,10 @@ export function mountRoundStatusHud(parent: HTMLElement, maxStrikes = defaultMax
         } else {
           delete timerNode.dataset['urgent'];
         }
+      }
+      if (snapshot.strikesEnabled !== lastStrikesVisible) {
+        lastStrikesVisible = snapshot.strikesEnabled;
+        strikesNode.hidden = !snapshot.strikesEnabled;
       }
       if (snapshot.blitzActive !== lastBlitz) {
         lastBlitz = snapshot.blitzActive;

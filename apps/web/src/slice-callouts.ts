@@ -56,6 +56,7 @@ export interface SliceCalloutSnapshot {
   readonly callouts: readonly SliceCallout[];
   readonly currentStreak: number;
   readonly bestCombo: number;
+  readonly criticalCount: number;
   readonly comboBonusScore: number;
   readonly comboBonusAwarded: number;
 }
@@ -107,6 +108,7 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
   let streakId = 0;
   let currentStreak = 0;
   let bestCombo = 0;
+  let criticalCount = 0;
   let comboBonusScore = 0;
   let comboBonusAwarded = 0;
   let lastSliceAtMs = Number.NEGATIVE_INFINITY;
@@ -138,6 +140,7 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
       callouts,
       currentStreak,
       bestCombo,
+      criticalCount,
       comboBonusScore,
       comboBonusAwarded,
     };
@@ -215,6 +218,7 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
           );
 
         if (isCritical) {
+          criticalCount += 1;
           comboBonusScore += 1;
           comboBonusAwarded += 1;
         }
@@ -313,6 +317,7 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
       active.length = 0;
       currentStreak = 0;
       bestCombo = 0;
+      criticalCount = 0;
       comboBonusScore = 0;
       comboBonusAwarded = 0;
       lastSliceAtMs = Number.NEGATIVE_INFINITY;

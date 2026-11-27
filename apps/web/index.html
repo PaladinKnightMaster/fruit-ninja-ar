@@ -326,7 +326,9 @@
       #freeze-badge[hidden],
       #frenzy-badge[hidden],
       #freeze-vignette[hidden],
-      #hand-radar-hud[hidden] {
+      #hand-radar-hud[hidden],
+      #slash-retry-orb[hidden],
+      #results-new-best[hidden] {
         display: none !important;
       }
 
@@ -338,54 +340,245 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        background: rgba(8, 10, 14, 0.72);
+        background: rgba(10, 7, 5, 0.72);
         font-family: sans-serif;
       }
 
+      #results[data-camera-handsfree='true'] {
+        align-items: flex-start;
+        padding-top: 48px;
+        pointer-events: none;
+      }
+
+      #results[data-camera-handsfree='true'] .panel {
+        pointer-events: auto;
+      }
+
       .panel {
-        width: min(28rem, calc(100% - 32px));
+        width: min(30rem, calc(100% - 32px));
         margin: 0;
-        padding: 28px 24px;
-        background: #1c222c;
-        border: 1px solid #3c4658;
-        border-radius: 12px;
+        padding: 26px 24px;
+        background: linear-gradient(180deg, rgba(36, 23, 14, 0.96), rgba(22, 14, 9, 0.96));
+        border: 1px solid rgba(255, 198, 92, 0.42);
+        border-radius: 16px;
+        box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 232, 180, 0.14);
         text-align: center;
       }
 
       .panel h1,
       .panel h2 {
-        margin: 0 0 12px;
-        font-size: 1.6rem;
-        font-weight: 650;
+        margin: 0 0 8px;
+        font-size: 1.75rem;
+        font-weight: 800;
+        color: #fff5dc;
+        letter-spacing: 0.03em;
+        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+      }
+
+      .dojo-subtitle {
+        margin: 0 0 16px;
+        font-size: 0.9rem;
+        color: #d9c4a3;
+      }
+
+      #mode-selector {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+        margin: 0 0 10px;
+      }
+
+      .mode-pill {
+        padding: 9px 8px;
+        color: #e8dcc8;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 198, 92, 0.25);
+        border-radius: 10px;
+        font: 700 12.5px/1.2 sans-serif;
+        cursor: pointer;
+        transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
+      }
+
+      .mode-pill[aria-pressed='true'] {
+        color: #1e1206;
+        background: linear-gradient(180deg, #ffe07d, #ffb838);
+        border-color: #ffe89e;
+        box-shadow: 0 0 14px rgba(255, 190, 56, 0.45);
+      }
+
+      #mode-description {
+        margin: 0 0 16px;
+        font-size: 12.5px;
+        color: #ffd98e;
+        min-height: 1.2em;
+      }
+
+      #results-rank-row {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        margin: 6px 0 12px;
+      }
+
+      #results-rank-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 52px;
+        height: 52px;
+        border-radius: 50%;
+        font: 900 28px/1 sans-serif;
+        color: #1c1004;
+        background: linear-gradient(180deg, #ffe584, #ffae2b);
+        border: 2px solid #fff2bd;
+        box-shadow: 0 0 20px rgba(255, 192, 56, 0.6);
+      }
+
+      #results-rank-badge[data-grade='S'] {
+        background: linear-gradient(180deg, #fff099, #ff9914);
+        box-shadow: 0 0 26px rgba(255, 200, 64, 0.9);
+      }
+
+      #results-rank-badge[data-grade='B'],
+      #results-rank-badge[data-grade='C'] {
+        color: #f4f8ff;
+        background: linear-gradient(180deg, #4b6584, #2f4259);
+        border-color: #8ab4e8;
+        box-shadow: 0 0 14px rgba(108, 168, 240, 0.35);
+      }
+
+      #results-rank-meta {
+        text-align: left;
+      }
+
+      #results-rank-title {
+        display: block;
+        font: 800 13px/1.2 sans-serif;
+        letter-spacing: 0.06em;
+        color: #ffd984;
+      }
+
+      #results-total-score {
+        display: block;
+        font: 900 26px/1.1 sans-serif;
+        color: #ffffff;
+        font-variant-numeric: tabular-nums;
+      }
+
+      #results-new-best {
+        display: inline-block;
+        margin: 0 0 10px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        background: rgba(255, 196, 48, 0.22);
+        border: 1px solid #ffd454;
+        color: #ffe27a;
+        font: 800 11px/1.2 sans-serif;
+        letter-spacing: 0.06em;
+      }
+
+      #results-stats-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+        margin: 0 0 14px;
+      }
+
+      .results-stat-cell {
+        padding: 8px 6px;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 10px;
+      }
+
+      .results-stat-label {
+        display: block;
+        font: 700 10px/1.2 sans-serif;
+        letter-spacing: 0.05em;
+        color: #bba98e;
+      }
+
+      .results-stat-value {
+        display: block;
+        margin-top: 3px;
+        font: 800 16px/1.2 sans-serif;
+        color: #fff6e5;
+        font-variant-numeric: tabular-nums;
       }
 
       #results-summary {
-        margin: 0 0 20px;
-        font-size: 1.25rem;
+        margin: 0 0 16px;
+        font-size: 0.95rem;
         line-height: 1.4;
+        color: #dfd2be;
+      }
+
+      .results-actions {
+        display: flex;
+        gap: 10px;
+        justify-content: center;
+      }
+
+      #slash-retry-orb {
+        position: fixed;
+        left: 50%;
+        top: 72%;
+        z-index: 6;
+        transform: translate(-50%, -50%);
+        width: 154px;
+        height: 154px;
+        border-radius: 50%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 14px;
+        text-align: center;
+        background: radial-gradient(circle at 38% 32%, rgba(124, 245, 255, 0.35), rgba(18, 46, 62, 0.86));
+        border: 2.5px dashed rgba(112, 236, 255, 0.85);
+        box-shadow: 0 0 28px rgba(84, 224, 255, 0.45), inset 0 0 18px rgba(124, 245, 255, 0.25);
+        color: #eaffff;
+        font: 800 12px/1.25 sans-serif;
+        letter-spacing: 0.05em;
+        pointer-events: none;
+      }
+
+      #slash-retry-orb[data-armed='false'] {
+        opacity: 0.62;
+        border-color: rgba(255, 206, 112, 0.6);
       }
 
       #menu-choices {
         display: flex;
         flex-direction: column;
-        gap: 12px;
+        gap: 10px;
       }
 
       #menu-choices button,
       #start-camera.floating,
       #play-again,
+      #results-menu-btn,
       #finish-round {
         padding: 12px 16px;
-        color: #14171c;
-        background: #f2f4f8;
-        border: 0;
-        border-radius: 6px;
-        font: 16px/1.35 sans-serif;
+        color: #1c1206;
+        background: linear-gradient(180deg, #fff5dc, #f0d7a8);
+        border: 1px solid rgba(255, 224, 156, 0.7);
+        border-radius: 8px;
+        font: 700 15px/1.35 sans-serif;
+        cursor: pointer;
+      }
+
+      #results-menu-btn {
+        color: #f3ead8;
+        background: rgba(255, 255, 255, 0.09);
+        border-color: rgba(255, 255, 255, 0.22);
       }
 
       #menu-choices button:disabled,
       #start-camera.floating:disabled {
         opacity: 0.6;
+        cursor: default;
       }
 
       #finish-round {
@@ -407,6 +600,19 @@
     <div id="menu">
       <div class="panel">
         <h1>Camera Slice</h1>
+        <p class="dojo-subtitle">Webcam Fingertip &amp; Cursor Dojo</p>
+        <div id="mode-selector" role="group" aria-label="Game mode">
+          <button type="button" class="mode-pill" data-mode="arcade" aria-pressed="true">
+            Arcade · 60s
+          </button>
+          <button type="button" class="mode-pill" data-mode="classic" aria-pressed="false">
+            Classic · Endless
+          </button>
+          <button type="button" class="mode-pill" data-mode="zen" aria-pressed="false">
+            Zen · 90s
+          </button>
+        </div>
+        <p id="mode-description">60s blitz + Freeze, Frenzy &amp; Dojo Bombs</p>
         <div id="menu-choices">
           <button id="start-camera" type="button" disabled>
             Start camera and move your index finger to slice.
@@ -418,10 +624,38 @@
     <p id="camera-status" hidden></p>
     <div id="results" hidden>
       <div class="panel">
-        <h2>Results</h2>
+        <h2 id="results-heading">Round Complete</h2>
+        <div id="results-new-best" hidden>NEW PERSONAL BEST!</div>
+        <div id="results-rank-row">
+          <span id="results-rank-badge" data-grade="C">C</span>
+          <div id="results-rank-meta">
+            <span id="results-rank-title">NOVICE SLICER</span>
+            <span id="results-total-score">0 pts</span>
+          </div>
+        </div>
+        <div id="results-stats-grid">
+          <div class="results-stat-cell">
+            <span class="results-stat-label">MAX COMBO</span>
+            <span id="results-stat-combo" class="results-stat-value">×1</span>
+          </div>
+          <div class="results-stat-cell">
+            <span class="results-stat-label">CRITICALS</span>
+            <span id="results-stat-critical" class="results-stat-value">0</span>
+          </div>
+          <div class="results-stat-cell">
+            <span class="results-stat-label">ACCURACY</span>
+            <span id="results-stat-accuracy" class="results-stat-value">—</span>
+          </div>
+        </div>
         <p id="results-summary"></p>
-        <button id="play-again" type="button">Play again</button>
+        <div class="results-actions">
+          <button id="play-again" type="button">Play again</button>
+          <button id="results-menu-btn" type="button">Change mode</button>
+        </div>
       </div>
+    </div>
+    <div id="slash-retry-orb" hidden aria-hidden="true">
+      <span id="slash-retry-label">SLASH HERE WITH FINGER TO PLAY AGAIN</span>
     </div>
     <button id="finish-round" type="button" hidden>Finish</button>
     <script type="module" src="/src/main.ts"></script>
