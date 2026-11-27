@@ -13,6 +13,7 @@ import { isFiniteVec } from './gameplay-space';
  */
 export interface ActiveFruitVisual {
   fruitId: string;
+  fruitType: string;
   position: NormalizedGameplayVec2;
   colliderRadius: number;
   rotation: number;
@@ -22,6 +23,7 @@ export interface ActiveFruitVisual {
 export interface FruitMotionSnapshot {
   velocity: NormalizedGameplayVec2;
   rotation: number;
+  fruitType?: string;
 }
 
 /**
@@ -30,6 +32,7 @@ export interface FruitMotionSnapshot {
  */
 export interface HitFeedbackVisual {
   fruitId: string;
+  fruitType?: string;
   position: NormalizedGameplayVec2;
   slashDirection: NormalizedGameplayVec2;
   /**
@@ -204,6 +207,7 @@ export function presentHitFeedback(
     seen.add(payload.fruitId);
     next.push({
       fruitId: payload.fruitId,
+      ...(motion?.fruitType ? { fruitType: motion.fruitType } : {}),
       position: { x: payload.hitPoint.x, y: payload.hitPoint.y },
       slashDirection: finiteDirection(payload.slashDirection),
       // A non-finite speed becomes 0, which `sparkSpeedScale` then floors to the
@@ -301,6 +305,7 @@ function findFruit(fruits: readonly FruitState[], fruitId: string): FruitState |
 function visualFrom(fruit: FruitState): ActiveFruitVisual {
   return {
     fruitId: fruit.id,
+    fruitType: fruit.type,
     position: { x: fruit.position.x, y: fruit.position.y },
     colliderRadius: fruit.colliderRadius,
     rotation: Number.isFinite(fruit.rotation) ? fruit.rotation : 0,
@@ -328,6 +333,7 @@ function motionOf(
       return {
         velocity: { x: visual.velocity.x, y: visual.velocity.y },
         rotation: visual.rotation,
+        fruitType: visual.fruitType,
       };
     }
   }

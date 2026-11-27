@@ -14,6 +14,19 @@ import type { SimulationConfig } from './config';
 import { copyDebugCounters, createDebugCounters } from './debug-counters';
 import type { GameDebugCounters, SlashRejectReason } from './debug-counters';
 import { integrateFruitMotion } from './kinematics';
+import {
+  assignWaveSpecialTypes,
+  bombSliceScorePenalty,
+  buildFrenzyBurstSpecs,
+  freezeRealDurationMs,
+  freezeTimeScale,
+  frenzyRealDurationMs,
+  frenzySpawnIntervalScale,
+  isBombType,
+  isFreezeType,
+  isFrenzyType,
+} from './special-targets';
+import type { SpecialEffectState } from './special-targets';
 import { copyVec, isFiniteVec } from './vec';
 import { buildWaveMotionGraph, wavePacingForElapsedMs } from './wave-motion';
 
@@ -78,6 +91,8 @@ export interface GameSimulation {
   spawnApexes(): readonly SpawnApexRecord[];
   /** Round totals. Mutating the copy does not change the simulation. */
   spawnApexAggregates(): SpawnApexAggregates;
+  /** Active special power-up timers (`freeze` slow-mo and `frenzy` rapid burst). */
+  specialEffectState(): SpecialEffectState;
 }
 
 interface LiveFruit {
@@ -115,6 +130,7 @@ class Simulation implements GameSimulation {
   #score = 0;
   #nextId = 1;
   #lastClockMs: number;
+  #startClockMs: number;
   #simulatedMs: number;
   #accumulatorMs = 0;
   #spawnCreditMs = 0;
@@ -122,6 +138,8 @@ class Simulation implements GameSimulation {
   #spawnApexes: SpawnApexRecord[] = [];
   #apexesCrossedCenter = 0;
   #apexesAtOrBelowCenter = 0;
+  #freezeRemainingMs = 0;
+  #frenzyRemainingMs = 0;
 
   constructor(deps: SimulationDeps) {
     const startMs = deps.clock.nowMs();
@@ -140,6 +158,7 @@ class Simulation implements GameSimulation {
     };
     assertSimulation(this.#simulation, this.#slash);
     this.#lastClockMs = startMs;
+    this.#startClockMs = startMs;
     this.#simulatedMs = startMs;
   }
 
@@ -202,18 +221,39 @@ class Simulation implements GameSimulation {
     };
   }
 
+  specialEffectState(): SpecialEffectState {
+    const freezeActive = this.#freezeRemainingMs > 0;
+    const frenzyActive = this.#frenzyRemainingMs > 0;
+    return {
+      freezeRemainingMs: this.#freezeRemainingMs,
+      frenzyRemainingMs: this.#frenzyRemainingMs,
+      freezeActive,
+      frenzyActive,
+      timeScale: freezeActive ? freezeTimeScale : 1,
+    };
+  }
+
   #fixedStep(stepMs: number): void {
     this.#simulatedMs += stepMs;
+    const freezeWasActive = this.#freezeRemainingMs > 0;
+    if (this.#freezeRemainingMs > 0) {
+      this.#freezeRemainingMs = Math.max(0, this.#freezeRemainingMs - stepMs);
+    }
+    if (this.#frenzyRemainingMs > 0) {
+      this.#frenzyRemainingMs = Math.max(0, this.#frenzyRemainingMs - stepMs);
+    }
+    const motionStepMs = freezeWasActive ? stepMs * freezeTimeScale : stepMs;
+
     this.#promote(this.#simulatedMs);
     for (const fruit of this.#fruits) {
       const lifecycle = fruit.state.lifecycle;
       if (lifecycle === 'active' || lifecycle === 'sliced' || lifecycle === 'missed') {
-        integrateFruitMotion(fruit.state, stepMs, this.#simulation.gravity);
+        integrateFruitMotion(fruit.state, motionStepMs, this.#simulation.gravity);
         this.#noteApex(fruit);
       }
     }
     this.#reap();
-    this.#autoSpawn(stepMs);
+    this.#autoSpawn(motionStepMs);
   }
 
   /** Lowest y so far. Crossing center moves the round count once, even if the row was dropped. */
@@ -251,11 +291,13 @@ class Simulation implements GameSimulation {
       rawMaxWave !== undefined && Number.isFinite(rawMaxWave) && rawMaxWave > 1
         ? Math.min(4, Math.trunc(rawMaxWave))
         : 1;
+    const elapsedRoundMs = Math.max(0, this.#simulatedMs - this.#startClockMs);
+    const frenzyFactor = this.#frenzyRemainingMs > 0 ? frenzySpawnIntervalScale : 1;
     const effectiveIntervalMs =
-      maxWave > 1
+      (maxWave > 1
         ? this.#simulation.spawnIntervalMs *
-          wavePacingForElapsedMs(this.#simulatedMs).intervalScale
-        : this.#simulation.spawnIntervalMs;
+          wavePacingForElapsedMs(elapsedRoundMs).intervalScale
+        : this.#simulation.spawnIntervalMs) * frenzyFactor;
     while (this.#spawnCreditMs >= effectiveIntervalMs) {
       this.#spawnCreditMs -= effectiveIntervalMs;
       if (maxWave === 1) {
@@ -284,11 +326,25 @@ class Simulation implements GameSimulation {
         this.#simulation.fixedStepMs,
         maxWave,
         this.#random,
-        this.#simulatedMs,
+        elapsedRoundMs,
       );
-      for (const spec of wave) {
-        const id = `fruit-${this.#nextId}`;
+      const assignedTypes = this.#simulation.specialTargets
+        ? assignWaveSpecialTypes(wave.length, this.#random, elapsedRoundMs, {
+            freezeActive: this.#freezeRemainingMs > 0,
+            frenzyActive: this.#frenzyRemainingMs > 0,
+          })
+        : null;
+      for (let index = 0; index < wave.length; index += 1) {
+        const spec = wave[index];
+        if (!spec) {
+          continue;
+        }
+        const assignedType = assignedTypes?.[index];
+        const prefix =
+          assignedType && assignedType !== 'target' ? `${assignedType}-` : 'fruit-';
+        const id = `${prefix}${this.#nextId}`;
         this.#addFruit(id, {
+          ...(assignedType ? { type: assignedType } : {}),
           position: spec.position,
           velocity: spec.velocity,
           angularVelocity: spec.angularVelocity,
@@ -310,6 +366,7 @@ class Simulation implements GameSimulation {
     }
 
     const events: GameEvent[] = [];
+    let frenzyTriggered = false;
     for (const fruit of this.#fruits) {
       const lifecycle = fruit.state.lifecycle;
       if (lifecycle !== 'active' && lifecycle !== 'sliced') {
@@ -325,8 +382,20 @@ class Simulation implements GameSimulation {
       }
       fruit.state.lifecycle = 'sliced';
       fruit.phaseEnteredAtMs = this.#simulatedMs;
-      this.#score += this.#simulation.pointsPerSlice;
-      this.#counters.fruitsSliced += 1;
+
+      if (isBombType(fruit.state.type)) {
+        this.#score = Math.max(0, this.#score - bombSliceScorePenalty);
+      } else {
+        this.#score += this.#simulation.pointsPerSlice;
+        this.#counters.fruitsSliced += 1;
+        if (isFreezeType(fruit.state.type)) {
+          this.#freezeRemainingMs = freezeRealDurationMs;
+        } else if (isFrenzyType(fruit.state.type)) {
+          this.#frenzyRemainingMs = frenzyRealDurationMs;
+          frenzyTriggered = true;
+        }
+      }
+
       events.push({
         type: 'fruit-sliced',
         payload: {
@@ -338,6 +407,26 @@ class Simulation implements GameSimulation {
         },
       });
     }
+
+    if (frenzyTriggered) {
+      const burst = buildFrenzyBurstSpecs(
+        this.#simulation.fruit,
+        this.#simulation.gravity,
+        this.#simulation.fixedStepMs,
+        this.#random,
+      );
+      for (const spec of burst) {
+        const id = `fruit-${this.#nextId}`;
+        this.#addFruit(id, {
+          position: spec.position,
+          velocity: spec.velocity,
+          angularVelocity: spec.angularVelocity,
+        });
+      }
+      this.#promote(this.#simulatedMs);
+      events.push(...this.#pending.splice(0, this.#pending.length));
+    }
+
     return events;
   }
 
@@ -353,8 +442,11 @@ class Simulation implements GameSimulation {
       if (fruit.state.position.y > this.#simulation.missBelowY) {
         fruit.state.lifecycle = 'missed';
         fruit.phaseEnteredAtMs = this.#simulatedMs;
-        this.#counters.fruitsMissed += 1;
-        events.push({ type: 'fruit-missed', fruitId: fruit.state.id });
+        // Letting a bomb fall safely off-screen is intended play and never emits `fruit-missed`.
+        if (!isBombType(fruit.state.type)) {
+          this.#counters.fruitsMissed += 1;
+          events.push({ type: 'fruit-missed', fruitId: fruit.state.id });
+        }
       }
     }
     return events;

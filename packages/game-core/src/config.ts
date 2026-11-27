@@ -36,6 +36,11 @@ export interface SimulationConfig {
   autoSpawn: boolean;
   /** Maximum fruits tossed in one auto-spawn wave. Defaults to 1 when omitted. */
   maxSpawnWaveSize?: number;
+  /**
+   * Enables special arcade targets (`bomb` hazard, `freeze` slow-mo fruit,
+   * and `frenzy` burst fruit) in auto-spawned waves. Defaults to false.
+   */
+  specialTargets?: boolean;
   pointsPerSlice: number;
   /** Extra distance allowed beyond the swept radius so a near tangent still hits. */
   tangentTolerance: number;

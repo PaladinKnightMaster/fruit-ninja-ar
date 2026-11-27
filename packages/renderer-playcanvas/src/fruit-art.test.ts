@@ -40,10 +40,13 @@ describe('authored fruit', () => {
     expect(apple.whole.positions).not.toEqual(citrus.whole.positions);
   });
 
-  it('picks a stable kind from the fruit id', () => {
+  it('picks a stable kind from the fruit id and maps special target prefixes directly', () => {
     expect(fruitKindIndex('fruit-1')).toBe(fruitKindIndex('fruit-1'));
     expect(fruitKindIndex('fruit-1')).toBeGreaterThanOrEqual(0);
-    expect(fruitKindIndex('fruit-1')).toBeLessThan(fruitKindCount);
+    expect(fruitKindIndex('fruit-1')).toBeLessThan(5);
+    expect(fruitKindIndex('bomb-4')).toBe(5);
+    expect(fruitKindIndex('freeze-7')).toBe(6);
+    expect(fruitKindIndex('frenzy-9')).toBe(7);
   });
 
   it('produces smooth high-density 3D lathe meshes with unit-length normals for lighting', () => {

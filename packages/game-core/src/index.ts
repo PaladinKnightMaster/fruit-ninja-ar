@@ -14,3 +14,17 @@ export { createGameSimulation, spawnApexSampleCap } from './simulation';
 export type { GameSimulation, SpawnApexAggregates, SpawnApexRecord, SpawnFruitSpec } from './simulation';
 export { createPlayableSession } from './session';
 export type { PlayableSession, PlayableSessionDeps } from './session';
+export {
+  BOMB_TARGET_TYPE,
+  FREEZE_TARGET_TYPE,
+  FRENZY_TARGET_TYPE,
+  bombSliceScorePenalty,
+  freezeRealDurationMs,
+  freezeTimeScale,
+  frenzyRealDurationMs,
+  isBombType,
+  isFreezeType,
+  isFrenzyType,
+  isSpecialFruitType,
+} from './special-targets';
+export type { SpecialEffectState } from './special-targets';

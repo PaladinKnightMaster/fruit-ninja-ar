@@ -105,6 +105,42 @@
         text-shadow: 0 0 10px rgba(255, 76, 76, 0.75);
       }
 
+      #round-timer[data-frozen='true'] {
+        color: #88f3ff;
+        text-shadow: 0 0 12px rgba(96, 232, 255, 0.85);
+      }
+
+      #freeze-vignette {
+        position: fixed;
+        inset: 0;
+        z-index: 1;
+        pointer-events: none;
+        box-shadow: inset 0 0 84px rgba(84, 224, 255, 0.42), inset 0 0 24px rgba(180, 248, 255, 0.36);
+        border: 2px solid rgba(132, 238, 255, 0.45);
+      }
+
+      #freeze-badge {
+        padding: 2px 7px;
+        color: #06212a;
+        background: #7cf0ff;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 900;
+        letter-spacing: 0.06em;
+        box-shadow: 0 0 10px rgba(102, 236, 255, 0.8);
+      }
+
+      #frenzy-badge {
+        padding: 2px 7px;
+        color: #231204;
+        background: #ffd447;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 900;
+        letter-spacing: 0.06em;
+        box-shadow: 0 0 10px rgba(255, 204, 56, 0.85);
+      }
+
       #round-strikes {
         display: inline-flex;
         gap: 5px;
@@ -287,6 +323,9 @@
       #round-hud[hidden],
       #best-score-badge[hidden],
       #blitz-badge[hidden],
+      #freeze-badge[hidden],
+      #frenzy-badge[hidden],
+      #freeze-vignette[hidden],
       #hand-radar-hud[hidden] {
         display: none !important;
       }

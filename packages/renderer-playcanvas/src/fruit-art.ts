@@ -6,19 +6,47 @@
  * gameplay-radius scale still fits the collider. +Z points toward the camera.
  */
 
-export const fruitKindCount = 5;
+export const fruitKindCount = 8;
 
-export const fruitKindNames = ['apple', 'citrus', 'melon', 'mango', 'plum'] as const;
+export const normalFruitKindCount = 5;
+
+export const BOMB_KIND_INDEX = 5;
+export const FREEZE_KIND_INDEX = 6;
+export const FRENZY_KIND_INDEX = 7;
+
+export const fruitKindNames = [
+  'apple',
+  'citrus',
+  'melon',
+  'mango',
+  'plum',
+  'bomb',
+  'freeze',
+  'frenzy',
+] as const;
 
 export type FruitKindName = (typeof fruitKindNames)[number];
 
-/** Stable visual variety. The index is not a gameplay type and is not a collider. */
-export function fruitKindIndex(fruitId: string): number {
+/**
+ * Stable visual kind index. Special target ids (`bomb-*`, `freeze-*`, `frenzy-*`)
+ * or explicit `fruitType` values map to their dedicated authored meshes/textures;
+ * normal fruits hash stably across the 5 fruit species (`0..4`).
+ */
+export function fruitKindIndex(fruitId: string, fruitType?: string): number {
+  if (fruitType === 'bomb' || fruitId.startsWith('bomb-') || fruitId === 'bomb') {
+    return BOMB_KIND_INDEX;
+  }
+  if (fruitType === 'freeze' || fruitId.startsWith('freeze-') || fruitId === 'freeze') {
+    return FREEZE_KIND_INDEX;
+  }
+  if (fruitType === 'frenzy' || fruitId.startsWith('frenzy-') || fruitId === 'frenzy') {
+    return FRENZY_KIND_INDEX;
+  }
   let sum = 0;
   for (let index = 0; index < fruitId.length; index += 1) {
     sum += fruitId.charCodeAt(index);
   }
-  return sum % fruitKindCount;
+  return sum % normalFruitKindCount;
 }
 
 export interface AuthoredMeshData {
@@ -97,12 +125,51 @@ const plumProfile: readonly ProfilePoint[] = Array.from({ length: profileRings }
   return { y, radius };
 });
 
+const bombProfile: readonly ProfilePoint[] = Array.from({ length: profileRings }, (_, index) => {
+  const t = index / (profileRings - 1);
+  const theta = 0.06 + t * (Math.PI - 0.12);
+  const sin = Math.sin(theta);
+  const cos = Math.cos(theta);
+  // Cast-iron bomb sphere with raised top fuse collar near the north pole (index >= 13).
+  const fuseCollar = index >= 13 ? 0.095 * (1 - Math.abs(t - 0.88) / 0.14) : 0;
+  const y = -0.49 * cos;
+  const radius = Math.max(0.06, 0.465 * sin + Math.max(0, fuseCollar));
+  return { y, radius };
+});
+
+const freezeProfile: readonly ProfilePoint[] = Array.from({ length: profileRings }, (_, index) => {
+  const t = index / (profileRings - 1);
+  const theta = 0.065 + t * (Math.PI - 0.13);
+  const sin = Math.sin(theta);
+  const cos = Math.cos(theta);
+  // Faceted glacial frost crystal fruit with subtle equatorial ridge.
+  const ridge = 1 + 0.065 * Math.pow(sin, 4);
+  const y = -0.505 * cos;
+  const radius = 0.46 * sin * ridge;
+  return { y, radius };
+});
+
+const frenzyProfile: readonly ProfilePoint[] = Array.from({ length: profileRings }, (_, index) => {
+  const t = index / (profileRings - 1);
+  const theta = 0.065 + t * (Math.PI - 0.13);
+  const sin = Math.sin(theta);
+  const cos = Math.cos(theta);
+  // Crowned golden pomegranate / star-berry silhouette with regal upper calyx flare.
+  const crownFlare = index >= 12 ? 0.075 * Math.max(0, 1 - Math.abs(t - 0.86) / 0.16) : 0;
+  const y = -0.495 * cos;
+  const radius = Math.max(0.06, 0.48 * sin * (0.98 + 0.04 * sin) + crownFlare);
+  return { y, radius };
+});
+
 const profiles: readonly (readonly ProfilePoint[])[] = [
   appleProfile,
   citrusProfile,
   melonProfile,
   mangoProfile,
   plumProfile,
+  bombProfile,
+  freezeProfile,
+  frenzyProfile,
 ];
 
 const wholeSegments = 28;

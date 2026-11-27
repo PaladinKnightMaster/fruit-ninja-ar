@@ -11,6 +11,7 @@ import type { SimulationConfig } from './config';
 import type { GameDebugCounters } from './debug-counters';
 import { createGameSimulation } from './simulation';
 import type { SpawnApexAggregates, SpawnApexRecord, SpawnFruitSpec } from './simulation';
+import type { SpecialEffectState } from './special-targets';
 
 /**
  * Round the renderer and replay fixtures drive.
@@ -35,6 +36,7 @@ export interface PlayableSession {
    */
   spawnApexes(): readonly SpawnApexRecord[];
   spawnApexAggregates(): SpawnApexAggregates;
+  specialEffectState(): SpecialEffectState;
 }
 
 export interface PlayableSessionDeps {
@@ -56,24 +58,15 @@ export interface PlayableSessionDeps {
  */
 export function createPlayableSession(deps: PlayableSessionDeps): PlayableSession {
   const simulationConfig = deps.simulation ?? playableSimulationConfig();
-  const pointsPerSlice = simulationConfig.pointsPerSlice;
   const simulation = createGameSimulation({
     clock: deps.clock,
     random: deps.random,
     config: deps.config ?? defaultGameConfig,
     simulation: simulationConfig,
   });
-  let score = 0;
-
   return {
     update(pointer: PointerState | null): readonly GameEvent[] {
-      const events = simulation.update(pointer);
-      for (const event of events) {
-        if (event.type === 'fruit-sliced') {
-          score += pointsPerSlice;
-        }
-      }
-      return events;
+      return simulation.update(pointer);
     },
     fruits(): readonly FruitState[] {
       return simulation.fruits();
@@ -82,7 +75,7 @@ export function createPlayableSession(deps: PlayableSessionDeps): PlayableSessio
       return simulation.fruits().filter(isInActiveSet);
     },
     score(): number {
-      return score;
+      return simulation.score();
     },
     spawnFruit(spec: SpawnFruitSpec): FruitState {
       return simulation.spawnFruit(spec);
@@ -95,6 +88,9 @@ export function createPlayableSession(deps: PlayableSessionDeps): PlayableSessio
     },
     spawnApexAggregates(): SpawnApexAggregates {
       return simulation.spawnApexAggregates();
+    },
+    specialEffectState(): SpecialEffectState {
+      return simulation.specialEffectState();
     },
   };
 }
@@ -110,6 +106,7 @@ function playableSimulationConfig(): SimulationConfig {
     ...defaultSimulationConfig,
     autoSpawn: true,
     maxSpawnWaveSize: 3,
+    specialTargets: true,
     fruit: { ...defaultSimulationConfig.fruit },
   };
 }

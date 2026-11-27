@@ -60,6 +60,30 @@ export function authoredFruitTextures(
       splatter: buildJuiceSplatter(safeSize, { r: 196, g: 44, b: 142 }, 4),
     };
   }
+  if (kind === 5) {
+    return {
+      kind: name,
+      skin: buildBombSkin(safeSize),
+      flesh: buildBombCore(safeSize),
+      splatter: buildJuiceSplatter(safeSize, { r: 58, g: 52, b: 48 }, 5),
+    };
+  }
+  if (kind === 6) {
+    return {
+      kind: name,
+      skin: buildFreezeSkin(safeSize),
+      flesh: buildFreezeFlesh(safeSize),
+      splatter: buildJuiceSplatter(safeSize, { r: 96, g: 228, b: 255 }, 6),
+    };
+  }
+  if (kind === 7) {
+    return {
+      kind: name,
+      skin: buildFrenzySkin(safeSize),
+      flesh: buildFrenzyFlesh(safeSize),
+      splatter: buildJuiceSplatter(safeSize, { r: 255, g: 196, b: 42 }, 7),
+    };
+  }
   return {
     kind: name,
     skin: buildAppleSkin(safeSize),
@@ -503,6 +527,134 @@ function buildPlumFlesh(size: number): RgbaTextureData {
       const g = 186 - radialFlush * 74;
       const b = 98 + radialFlush * 32;
       writePixel(data, offset, r, g, b, 255);
+    }
+  }
+  return { width: size, height: size, data };
+}
+
+function buildBombSkin(size: number): RgbaTextureData {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    const v = y / (size - 1);
+    for (let x = 0; x < size; x += 1) {
+      const u = x / (size - 1);
+      const offset = (y * size + x) * 4;
+      // Glowing incandescent fuse spark at north pole (`v > 0.88`).
+      if (v > 0.89) {
+        const spark = (v - 0.89) / 0.11;
+        writePixel(data, offset, 255, 165 + spark * 85, 38 + spark * 120, 255);
+        continue;
+      }
+      // Diagonal crimson-and-gold hazard warning band around the equator so players spot bombs instantly.
+      const eqBand = Math.abs(v - 0.5);
+      if (eqBand < 0.09) {
+        const hazardChevron = Math.sin((u * 10 + v * 6) * Math.PI * 2) > 0;
+        if (hazardChevron) {
+          writePixel(data, offset, 238, 52, 42, 255);
+        } else {
+          writePixel(data, offset, 36, 34, 40, 255);
+        }
+        continue;
+      }
+      // Brushed dark cast-iron shell with subtle metallic speckling.
+      const grain = 0.5 + 0.5 * Math.sin(u * Math.PI * 16 + v * 12);
+      const base = 36 + grain * 14;
+      writePixel(data, offset, base, base + 2, base + 8, 255);
+    }
+  }
+  return { width: size, height: size, data };
+}
+
+function buildBombCore(size: number): RgbaTextureData {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    const ny = (y / (size - 1) - 0.5) * 2;
+    for (let x = 0; x < size; x += 1) {
+      const nx = (x / (size - 1) - 0.5) * 2;
+      const radius = Math.hypot(nx, ny);
+      const offset = (y * size + x) * 4;
+      if (radius >= 0.84) {
+        writePixel(data, offset, 42, 40, 46, 255);
+        continue;
+      }
+      const heat = Math.max(0, 1 - radius / 0.84);
+      writePixel(data, offset, 255, 88 + heat * 155, 24 + heat * 96, 255);
+    }
+  }
+  return { width: size, height: size, data };
+}
+
+function buildFreezeSkin(size: number): RgbaTextureData {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    const v = y / (size - 1);
+    const poleGlow = Math.pow(Math.abs(v - 0.5) * 2, 1.5);
+    for (let x = 0; x < size; x += 1) {
+      const u = x / (size - 1);
+      const facet =
+        0.5 +
+        0.5 * Math.cos(u * Math.PI * 2 * 6) * Math.sin(v * Math.PI * 5);
+      const r = 74 + facet * 96 + poleGlow * 65;
+      const g = 212 + facet * 38 + poleGlow * 20;
+      const b = 255;
+      writePixel(data, (y * size + x) * 4, r, g, b, 255);
+    }
+  }
+  return { width: size, height: size, data };
+}
+
+function buildFreezeFlesh(size: number): RgbaTextureData {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    const ny = (y / (size - 1) - 0.5) * 2;
+    for (let x = 0; x < size; x += 1) {
+      const nx = (x / (size - 1) - 0.5) * 2;
+      const radius = Math.hypot(nx, ny);
+      const angle = Math.atan2(ny, nx);
+      const offset = (y * size + x) * 4;
+      const star = Math.abs(Math.cos(angle * 3)) > 0.86 && radius < 0.72;
+      if (star || radius < 0.16) {
+        writePixel(data, offset, 242, 254, 255, 255);
+        continue;
+      }
+      writePixel(data, offset, 112 - radius * 28, 226 - radius * 24, 255, 255);
+    }
+  }
+  return { width: size, height: size, data };
+}
+
+function buildFrenzySkin(size: number): RgbaTextureData {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    const v = y / (size - 1);
+    const poleFade = Math.sin(v * Math.PI);
+    for (let x = 0; x < size; x += 1) {
+      const u = x / (size - 1);
+      const shimmer = 0.5 + 0.5 * Math.sin((u * 5 + v * 3) * Math.PI * 2) * poleFade;
+      const r = 255;
+      const g = 142 + shimmer * 96;
+      const b = 36 + shimmer * 68;
+      writePixel(data, (y * size + x) * 4, r, g, b, 255);
+    }
+  }
+  return { width: size, height: size, data };
+}
+
+function buildFrenzyFlesh(size: number): RgbaTextureData {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    const ny = (y / (size - 1) - 0.5) * 2;
+    for (let x = 0; x < size; x += 1) {
+      const nx = (x / (size - 1) - 0.5) * 2;
+      const radius = Math.hypot(nx, ny);
+      const angle = Math.atan2(ny, nx);
+      const offset = (y * size + x) * 4;
+      if (radius >= 0.88) {
+        writePixel(data, offset, 248, 174, 34, 255);
+        continue;
+      }
+      const ray = 0.5 + 0.5 * Math.cos(angle * 8);
+      writePixel(data, offset, 255, 96 + ray * 124, 52 + ray * 58, 255);
     }
   }
   return { width: size, height: size, data };
