@@ -91,6 +91,7 @@ describe('slice callout tracker', () => {
       callouts: [],
       currentStreak: 0,
       bestCombo: 0,
+      criticalCount: 0,
       comboBonusScore: 0,
       comboBonusAwarded: 0,
     });

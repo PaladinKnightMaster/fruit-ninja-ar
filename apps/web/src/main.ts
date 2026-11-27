@@ -3,6 +3,7 @@ import {
   SeededRandomSource,
   createPlayableSession,
   defaultGameConfig,
+  defaultSimulationConfig,
 } from '@camera-slice/game-core';
 import type { PlayableSession } from '@camera-slice/game-core';
 import { cameraErrorMessage, createCameraPointerProvider } from '@camera-slice/input-camera';
@@ -42,8 +43,11 @@ import {
   readBestScore,
   recordBestScore,
 } from './round-rules';
-import { cameraChoiceLabel, mouseChoiceLabel, resultsSummary } from './shell-flow';
+import { cameraChoiceLabel, mouseChoiceLabel, resultsSummary, roundAccuracyPercent } from './shell-flow';
 import type { RoundEndReason, ShellPhase } from './shell-flow';
+import { computeDojoRank, gameModes } from './game-modes';
+import type { GameModeId } from './game-modes';
+import { createSlashRetryGate } from './hands-free-retry';
 import {
   buildHandRadarModel,
   mountHandRadarHud,
@@ -166,7 +170,41 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     const calloutLayer = mountSliceCalloutLayer(document.body);
     let camera: CameraPointerProvider | null = null;
     let vision: IndexTipVision | null = null;
+    let selectedGameMode: GameModeId = 'arcade';
     let currentComfortPreset: ComfortZoomPreset = 'comfort';
+    const slashRetryGate = createSlashRetryGate();
+    const modeDescription = document.querySelector<HTMLElement>('#mode-description');
+    const modePills = Array.from(document.querySelectorAll<HTMLButtonElement>('.mode-pill'));
+    const resultsHeading = document.querySelector<HTMLElement>('#results-heading');
+    const resultsNewBest = document.querySelector<HTMLElement>('#results-new-best');
+    const resultsRankBadge = document.querySelector<HTMLElement>('#results-rank-badge');
+    const resultsRankTitle = document.querySelector<HTMLElement>('#results-rank-title');
+    const resultsTotalScore = document.querySelector<HTMLElement>('#results-total-score');
+    const resultsStatCombo = document.querySelector<HTMLElement>('#results-stat-combo');
+    const resultsStatCritical = document.querySelector<HTMLElement>('#results-stat-critical');
+    const resultsStatAccuracy = document.querySelector<HTMLElement>('#results-stat-accuracy');
+    const resultsMenuBtn = document.querySelector<HTMLButtonElement>('#results-menu-btn');
+    const slashRetryOrb = document.querySelector<HTMLElement>('#slash-retry-orb');
+    const slashRetryLabel = document.querySelector<HTMLElement>('#slash-retry-label');
+
+    for (const pill of modePills) {
+      pill.addEventListener('click', () => {
+        const nextMode = pill.dataset['mode'];
+        if (nextMode !== 'arcade' && nextMode !== 'classic' && nextMode !== 'zen') {
+          return;
+        }
+        selectedGameMode = nextMode;
+        for (const candidate of modePills) {
+          candidate.setAttribute(
+            'aria-pressed',
+            candidate.dataset['mode'] === selectedGameMode ? 'true' : 'false',
+          );
+        }
+        if (modeDescription) {
+          modeDescription.textContent = gameModes[selectedGameMode].subtitle;
+        }
+      });
+    }
     let recenteredFlashUntilMs = 0;
     const selection: CameraPointerSelection = { useCamera: false };
 
@@ -302,10 +340,23 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         nodes.startCamera.textContent = cameraChoiceLabel;
       }
       parkChoices();
+      slashRetryGate.close();
+      if (slashRetryOrb) {
+        slashRetryOrb.hidden = true;
+      }
+      delete nodes.results.dataset['cameraHandsfree'];
+      const modeDescriptor = gameModes[selectedGameMode];
       roundSeed += 1;
       session = createPlayableSession({
         clock: browserClock,
         random: new SeededRandomSource(roundSeed),
+        simulation: {
+          ...defaultSimulationConfig,
+          autoSpawn: true,
+          maxSpawnWaveSize: 3,
+          specialTargets: modeDescriptor.specialTargets,
+          fruit: { ...defaultSimulationConfig.fruit },
+        },
       });
       samples = createFreshPointerGate();
       phase = 'playing';
@@ -315,6 +366,9 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       roundStartedAtMs = browserClock.nowMs();
       roundRules.startRound(roundStartedAtMs, {
         waitForTracking: mode === 'camera',
+        roundDurationMs: modeDescriptor.roundDurationMs,
+        strikesEnabled: modeDescriptor.strikesEnabled,
+        timerEnabled: modeDescriptor.timerEnabled,
       });
       calloutTracker.reset();
       calloutLayer.clear();
@@ -339,14 +393,63 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       phase = 'results';
       calloutLayer.clear();
       roundStatusHud.setVisible(false);
-      handRadar.setVisible(false);
       nodes.finishRound.hidden = true;
       nodes.results.hidden = false;
+      const isCameraHandsfree = selection.useCamera && camera !== null;
+      if (isCameraHandsfree) {
+        nodes.results.dataset['cameraHandsfree'] = 'true';
+        slashRetryGate.open(browserClock.nowMs(), true);
+        if (slashRetryOrb) {
+          slashRetryOrb.hidden = false;
+          slashRetryOrb.dataset['armed'] = 'false';
+        }
+      } else {
+        handRadar.setVisible(false);
+        slashRetryGate.close();
+        if (slashRetryOrb) {
+          slashRetryOrb.hidden = true;
+        }
+        delete nodes.results.dataset['cameraHandsfree'];
+      }
       const calloutSnapshot = calloutTracker.snapshot();
       const rulesSnapshot = roundRules.snapshot();
       const recordedBest = recordBestScore(shownScore);
       bestScore = recordedBest.bestScore;
       activeScene.playRoundEnd(endReason, recordedBest.isNewBest);
+
+      const accuracy = roundAccuracyPercent(slicedCount, rulesSnapshot.totalMissedFruits);
+      const rank = computeDojoRank(shownScore, accuracy);
+      if (resultsHeading) {
+        resultsHeading.textContent =
+          endReason === 'strikes'
+            ? 'Three Strikes!'
+            : endReason === 'time-up'
+              ? 'Time Up!'
+              : `${gameModes[selectedGameMode].label} Complete`;
+      }
+      if (resultsNewBest) {
+        resultsNewBest.hidden = !(recordedBest.isNewBest && shownScore > 0);
+      }
+      if (resultsRankBadge) {
+        resultsRankBadge.textContent = rank.grade;
+        resultsRankBadge.dataset['grade'] = rank.grade;
+      }
+      if (resultsRankTitle) {
+        resultsRankTitle.textContent = rank.title;
+      }
+      if (resultsTotalScore) {
+        resultsTotalScore.textContent = `${shownScore} pts`;
+      }
+      if (resultsStatCombo) {
+        resultsStatCombo.textContent = `×${Math.max(1, calloutSnapshot.bestCombo)}`;
+      }
+      if (resultsStatCritical) {
+        resultsStatCritical.textContent = String(calloutSnapshot.criticalCount);
+      }
+      if (resultsStatAccuracy) {
+        resultsStatAccuracy.textContent = accuracy !== null ? `${accuracy}%` : '—';
+      }
+
       nodes.resultsSummaryNode.textContent = resultsSummary(slicedCount, {
         bestCombo: calloutSnapshot.bestCombo,
         comboBonusScore: calloutSnapshot.comboBonusScore,
@@ -359,6 +462,11 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
 
     function showMenu(): void {
       phase = 'menu';
+      slashRetryGate.close();
+      if (slashRetryOrb) {
+        slashRetryOrb.hidden = true;
+      }
+      delete nodes.results.dataset['cameraHandsfree'];
       calloutTracker.reset();
       calloutLayer.clear();
       roundStatusHud.setVisible(false);
@@ -375,10 +483,42 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
 
     activeScene.start(() => {
       // Draw from the latest pointer. This callback does not wait on the vision worker.
-      if (phase !== 'playing' || !session) {
-        return idleFrame(browserClock.nowMs());
-      }
       const frameNowMs = browserClock.nowMs();
+      if (phase === 'results' && selection.useCamera && camera !== null) {
+        const cameraPointer = camera.getLatest();
+        const retryStep = slashRetryGate.step(cameraPointer, frameNowMs);
+        if (slashRetryOrb && slashRetryLabel) {
+          slashRetryOrb.hidden = !retryStep.visible;
+          slashRetryOrb.dataset['armed'] = retryStep.armed ? 'true' : 'false';
+          slashRetryLabel.textContent = retryStep.label;
+        }
+        handRadar.paint(
+          buildHandRadarModel({
+            visible: true,
+            pointer: cameraPointer,
+            activeRange: camera.activeRange(),
+            baseBottomInset: defaultGameConfig.tracking.activeRange.bottom,
+            mirrorX: defaultGameConfig.tracking.mirrorX,
+            preset: camera.comfortPreset(),
+            landmarks: camera.latestLandmarks(),
+            anchor: camera.comfortAnchor(),
+            locked: camera.comfortLocked(),
+            recenteredFlash: frameNowMs < recenteredFlashUntilMs,
+          }),
+        );
+        if (retryStep.triggered) {
+          beginRound('camera');
+        }
+        return {
+          activeFruits: [],
+          pointer: cameraPointer,
+          events: [],
+          nowMs: frameNowMs,
+        };
+      }
+      if (phase !== 'playing' || !session) {
+        return idleFrame(frameNowMs);
+      }
       const latest = selectPointer(selection.useCamera, camera?.getLatest() ?? null, provider.getLatest());
       const advanced = advancePlayableFrame(session, samples.push(latest), frameNowMs);
       const allFruits = session.fruits();
@@ -545,6 +685,13 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       beginRound('mouse');
     });
     nodes.playAgain.addEventListener('click', () => {
+      if (selection.useCamera && camera !== null) {
+        beginRound('camera');
+        return;
+      }
+      showMenu();
+    });
+    resultsMenuBtn?.addEventListener('click', () => {
       showMenu();
     });
     nodes.finishRound.addEventListener('click', () => {
