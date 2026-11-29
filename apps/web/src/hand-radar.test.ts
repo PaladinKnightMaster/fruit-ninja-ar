@@ -24,14 +24,16 @@ function samplePointer(x: number, y: number, tracked = true): PointerState {
 }
 
 describe('hand-radar', () => {
-  it('cycles presets and labels comfort zoom levels', () => {
+  it('cycles presets and labels comfort zoom levels including Auto distance zoom', () => {
+    expect(comfortZoomLabel('auto', 1.48)).toBe('Zoom: Auto (1.48×)');
     expect(comfortZoomLabel('comfort')).toBe('Zoom: 1.35× Comfort');
     expect(comfortZoomLabel('wrist')).toBe('Zoom: 1.65× Wrist');
     expect(comfortZoomLabel('full')).toBe('Zoom: 1.0× Full');
 
+    expect(nextComfortZoomPreset('auto')).toBe('comfort');
     expect(nextComfortZoomPreset('comfort')).toBe('wrist');
     expect(nextComfortZoomPreset('wrist')).toBe('full');
-    expect(nextComfortZoomPreset('full')).toBe('comfort');
+    expect(nextComfortZoomPreset('full')).toBe('auto');
   });
 
   it('builds a player-facing radar model for centered, slash-locked, recentered, clamped, and lost states', () => {
@@ -95,6 +97,31 @@ describe('hand-radar', () => {
     expect(clamped.statusTone).toBe('warn');
     expect(clamped.statusLabel).toBe('MOVE HAND INWARD');
     expect(clamped.pointerDot?.clamped).toBe(true);
+
+    const bottomClamped = buildHandRadarModel({
+      visible: true,
+      pointer: samplePointer(0.5, 1, true),
+      activeRange,
+      baseBottomInset: 0.26,
+      mirrorX: true,
+      preset: 'auto',
+      zoomScale: 1.48,
+    });
+    expect(bottomClamped.statusTone).toBe('warn');
+    expect(bottomClamped.statusLabel).toBe('RAISE HAND SLIGHTLY');
+    expect(bottomClamped.zoomLabel).toBe('Zoom: Auto (1.48×)');
+
+    const autoGood = buildHandRadarModel({
+      visible: true,
+      pointer: samplePointer(0.5, 0.5, true),
+      activeRange,
+      baseBottomInset: 0.26,
+      mirrorX: true,
+      preset: 'auto',
+      zoomScale: 1.42,
+    });
+    expect(autoGood.statusTone).toBe('ok');
+    expect(autoGood.statusLabel).toBe('AUTO ZOOM · GOOD');
 
     const lost = buildHandRadarModel({
       visible: true,

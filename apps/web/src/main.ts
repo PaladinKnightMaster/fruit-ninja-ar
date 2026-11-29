@@ -171,7 +171,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     let camera: CameraPointerProvider | null = null;
     let vision: IndexTipVision | null = null;
     let selectedGameMode: GameModeId = 'arcade';
-    let currentComfortPreset: ComfortZoomPreset = 'comfort';
+    let currentComfortPreset: ComfortZoomPreset = 'auto';
     const slashRetryGate = createSlashRetryGate();
     const modeDescription = document.querySelector<HTMLElement>('#mode-description');
     const modePills = Array.from(document.querySelectorAll<HTMLButtonElement>('.mode-pill'));
@@ -500,11 +500,13 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
             baseBottomInset: defaultGameConfig.tracking.activeRange.bottom,
             mirrorX: defaultGameConfig.tracking.mirrorX,
             preset: camera.comfortPreset(),
+            zoomScale: camera.zoomScale(),
             landmarks: camera.latestLandmarks(),
             anchor: camera.comfortAnchor(),
             locked: camera.comfortLocked(),
             recenteredFlash: frameNowMs < recenteredFlashUntilMs,
           }),
+          camera.videoElement(),
         );
         if (retryStep.triggered) {
           beginRound('camera');
@@ -532,7 +534,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       });
       const rulesState = roundRules.advance(advanced.frame.events, frameNowMs, {
         pointerTracked: latest?.trackingState === 'tracked',
-        autoEndEnabled: !(debug?.visible() ?? false),
+        autoEndEnabled: !(debug?.soakMode() ?? false),
         freezeActive: specialEffects.freezeActive,
         frenzyActive: specialEffects.frenzyActive,
         bombHit: bombHitThisFrame,
@@ -575,11 +577,13 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
           baseBottomInset: defaultGameConfig.tracking.activeRange.bottom,
           mirrorX: defaultGameConfig.tracking.mirrorX,
           preset: camera?.comfortPreset() ?? currentComfortPreset,
+          ...(camera ? { zoomScale: camera.zoomScale() } : {}),
           landmarks: camera?.latestLandmarks() ?? null,
           anchor: camera?.comfortAnchor() ?? null,
           locked: camera?.comfortLocked() ?? false,
           recenteredFlash: browserClock.nowMs() < recenteredFlashUntilMs,
         }),
+        camera?.videoElement() ?? null,
       );
       if (recorder?.recording()) {
         recorder.noteGameplay({

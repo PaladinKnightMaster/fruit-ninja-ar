@@ -28,6 +28,12 @@ export interface VisionObservation {
    */
   handScaleM?: number;
   /**
+   * 2D normalized image-space span from wrist (`0`) to middle-finger MCP (`9`).
+   * Inversely proportional to camera distance (ADR-019): larger when close to
+   * the webcam (`~0.22`) and smaller when seated/standing further back (`~0.07`).
+   */
+  apparentSpan?: number;
+  /**
    * The hand's landmarks in normalized IMAGE coordinates: already mirrored by
    * the camera, and NOT subject to the active-range inset. Applying either
    * would misplace every landmark.

@@ -3,6 +3,9 @@ import {
   comfortZoomScales,
   computeZoomedActiveRange,
   createComfortZoneTracker,
+  maxAutoZoomScale,
+  minAutoZoomScale,
+  targetZoomForApparentSpan,
 } from './comfort-zone';
 
 const baseRange = { top: 0.06, right: 0.08, bottom: 0.26, left: 0.08 };
@@ -59,5 +62,35 @@ describe('comfort zone tracker', () => {
     const duringSlash = tracker.update({ x: 0.75, y: 0.4 }, true);
     expect(tracker.locked()).toBe(true);
     expect(duringSlash).toEqual(beforeSlash);
+  });
+
+  it('auto-zooms out for close hands and zooms in for far hands using apparentSpan while locking during slashes', () => {
+    expect(targetZoomForApparentSpan(0.24)).toBeCloseTo(minAutoZoomScale, 4);
+    expect(targetZoomForApparentSpan(0.06)).toBeCloseTo(maxAutoZoomScale, 4);
+    expect(targetZoomForApparentSpan(0.14)).toBeGreaterThan(1.3);
+    expect(targetZoomForApparentSpan(0.14)).toBeLessThan(1.65);
+
+    const tracker = createComfortZoneTracker({
+      baseRange,
+      preset: 'auto',
+      autoZoomAlpha: 0.25,
+    });
+
+    // First sample snaps to initial distance scale (close hand -> 1.0x wide view).
+    const closeRange = tracker.update({ x: 0.5, y: 0.4 }, true, 0.24);
+    expect(tracker.zoomScale()).toBeCloseTo(1.0, 3);
+    expect(closeRange).toEqual(baseRange);
+
+    // Stepping back shrinks apparentSpan -> smoothly zooms in around the resting hand.
+    for (let i = 0; i < 12; i += 1) {
+      tracker.update({ x: 0.5, y: 0.42 }, true, 0.085);
+    }
+    expect(tracker.zoomScale()).toBeGreaterThan(1.55);
+    const farZoom = tracker.zoomScale();
+
+    // Fast slash locks both zoom scale and anchor even if apparentSpan changes mid-swipe.
+    tracker.update({ x: 0.82, y: 0.42 }, true, 0.25);
+    expect(tracker.locked()).toBe(true);
+    expect(tracker.zoomScale()).toBeCloseTo(farZoom, 5);
   });
 });

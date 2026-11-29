@@ -58,6 +58,10 @@ export function observationFromHandResult(
   if (scale !== undefined) {
     observation.handScaleM = scale;
   }
+  const span2d = apparentHandSpan(hand);
+  if (span2d !== undefined) {
+    observation.apparentSpan = span2d;
+  }
   // Debug-only passthrough for the ADR-018 wireframe. Carried in image space,
   // so nothing here mirrors or insets it. Absent rather than partial, because a
   // short or non-finite array would draw a pose the tracker never reported.
@@ -155,6 +159,23 @@ function tipVisibility(hand: unknown[]): number | undefined {
     return undefined;
   }
   return value;
+}
+
+/**
+ * 2D normalized image-space span from wrist (`0`) to middle-finger MCP (`9`).
+ * Reflects apparent hand size on the webcam sensor for distance auto-zoom (ADR-019).
+ */
+function apparentHandSpan(hand: unknown[]): number | undefined {
+  if (hand.length <= MIDDLE_FINGER_MCP_LANDMARK) {
+    return undefined;
+  }
+  const wrist = finiteTip(hand[WRIST_LANDMARK]);
+  const mcp = finiteTip(hand[MIDDLE_FINGER_MCP_LANDMARK]);
+  if (!wrist || !mcp) {
+    return undefined;
+  }
+  const span = Math.hypot(mcp.x - wrist.x, mcp.y - wrist.y);
+  return Number.isFinite(span) && span > 0 ? span : undefined;
 }
 
 /**

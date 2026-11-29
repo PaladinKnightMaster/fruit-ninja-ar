@@ -1,5 +1,9 @@
 # Documentation Changelog
 
+## 2026-11-29 — Apparent-span distance auto-zoom & opt-in player framing PiP (ADR-019)
+
+Added ADR-019: `VisionObservation.apparentSpan` drives continuous camera-distance Comfort-Zone auto-zoom (`1.00×..1.85×`, locked during slashes), and the player-facing Hand Radar HUD gains an opt-in mirrored `Cam PiP` framing check while keeping privacy wireframe mode on by default.
+
 ## 2026-09-25 — Start choices and local debug report
 
 The start screen offers camera and mouse before a round. A development Debug session can download one local JSON report. Production does not record, and the file is not uploaded.

@@ -66,8 +66,8 @@ export const previewAnnotationCanvasId = 'camera-preview-annotation';
 export const PREVIEW_BOX_WIDTH = 384;
 export const PREVIEW_BOX_HEIGHT = 216;
 
-/** Corner placement and size of the debug preview wrapper. */
-export const PREVIEW_BOX_STYLE = `position:fixed;right:12px;bottom:12px;width:${PREVIEW_BOX_WIDTH}px;height:${PREVIEW_BOX_HEIGHT}px;`;
+/** Corner placement and size of the debug preview wrapper (docked bottom-left so it never overlaps `#hand-radar-hud` on the bottom-right). */
+export const PREVIEW_BOX_STYLE = `position:fixed;left:16px;bottom:56px;width:${PREVIEW_BOX_WIDTH}px;height:${PREVIEW_BOX_HEIGHT}px;`;
 
 /** Colour of the active-range rectangle. Deliberately not a "safe" green. */
 const RANGE_STROKE = 'rgba(120, 200, 255, 0.95)';
