@@ -62,7 +62,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `pnpm --filter @camera-slice/web exec vite --port ${e2ePort}`,
+    command: `pnpm --filter @camera-slice/web exec vite --host 127.0.0.1 --port ${e2ePort}`,
     url: e2eBaseUrl,
     reuseExistingServer: true,
   },

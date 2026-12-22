@@ -292,7 +292,99 @@ export const comboTrailColor = { r: 1, g: 0.78, b: 0.18 } as const;
 export const flashColor = { r: 1, g: 0.94, b: 0.62 } as const;
 export const sparkColor = { r: 1, g: 0.78, b: 0.28 } as const;
 
+export type BladeStyleId = 'steel' | 'bamboo' | 'sakura' | 'frost' | 'dragon';
+
+export interface BladeStyleDescriptor {
+  readonly id: BladeStyleId;
+  readonly label: string;
+  readonly shortLabel: string;
+  readonly subtitle: string;
+  readonly unlockScore: number;
+  readonly swatchHex: string;
+  readonly trailColor: { readonly r: number; readonly g: number; readonly b: number };
+  readonly pointerColor: { readonly r: number; readonly g: number; readonly b: number };
+  readonly whooshPitchScale: number;
+  readonly whooshFilterScale: number;
+}
+
+export const bladeStyleIds: readonly BladeStyleId[] = [
+  'steel',
+  'bamboo',
+  'sakura',
+  'frost',
+  'dragon',
+] as const;
+
+export const bladeStyles: Readonly<Record<BladeStyleId, BladeStyleDescriptor>> = {
+  steel: {
+    id: 'steel',
+    label: 'Wind Steel',
+    shortLabel: 'Steel',
+    subtitle: 'Crisp dojo katana',
+    unlockScore: 0,
+    swatchHex: '#dbedff',
+    trailColor: { r: 0.86, g: 0.93, b: 1 },
+    pointerColor: { r: 0.93, g: 0.95, b: 0.98 },
+    whooshPitchScale: 1.0,
+    whooshFilterScale: 1.0,
+  },
+  bamboo: {
+    id: 'bamboo',
+    label: 'Jade Bamboo',
+    shortLabel: 'Bamboo',
+    subtitle: 'Warm forest shinai',
+    unlockScore: 0,
+    swatchHex: '#52f594',
+    trailColor: { r: 0.32, g: 0.96, b: 0.58 },
+    pointerColor: { r: 0.68, g: 1.0, b: 0.8 },
+    whooshPitchScale: 0.82,
+    whooshFilterScale: 0.78,
+  },
+  sakura: {
+    id: 'sakura',
+    label: 'Sakura Blossom',
+    shortLabel: 'Sakura',
+    subtitle: 'Silky petal breeze · 15+ pts',
+    unlockScore: 15,
+    swatchHex: '#ff61ad',
+    trailColor: { r: 1.0, g: 0.38, b: 0.68 },
+    pointerColor: { r: 1.0, g: 0.74, b: 0.88 },
+    whooshPitchScale: 1.24,
+    whooshFilterScale: 1.32,
+  },
+  frost: {
+    id: 'frost',
+    label: 'Glacier Katana',
+    shortLabel: 'Glacier',
+    subtitle: 'Crystalline ice edge · 30+ pts',
+    unlockScore: 30,
+    swatchHex: '#3de0ff',
+    trailColor: { r: 0.24, g: 0.88, b: 1.0 },
+    pointerColor: { r: 0.76, g: 0.96, b: 1.0 },
+    whooshPitchScale: 1.42,
+    whooshFilterScale: 1.55,
+  },
+  dragon: {
+    id: 'dragon',
+    label: 'Solar Dragon',
+    shortLabel: 'Dragon',
+    subtitle: 'Roaring ember blade · 50+ pts',
+    unlockScore: 50,
+    swatchHex: '#ff8f1f',
+    trailColor: { r: 1.0, g: 0.56, b: 0.12 },
+    pointerColor: { r: 1.0, g: 0.88, b: 0.32 },
+    whooshPitchScale: 0.68,
+    whooshFilterScale: 1.18,
+  },
+};
+
+export function isBladeStyleUnlocked(styleId: BladeStyleId, maxBestScore: number): boolean {
+  const cleanBest = Number.isFinite(maxBestScore) && maxBestScore > 0 ? Math.trunc(maxBestScore) : 0;
+  return cleanBest >= bladeStyles[styleId].unlockScore;
+}
+
 export interface BladePaletteState {
+  bladeStyle: BladeStyleId;
   comboActive: boolean;
   trailColor: { readonly r: number; readonly g: number; readonly b: number };
   pointerColor: { readonly r: number; readonly g: number; readonly b: number };
@@ -300,15 +392,20 @@ export interface BladePaletteState {
 }
 
 /**
- * Pure presentation helper mapping the active combo streak (`0..N`) to the
- * blade ribbon and pointer palette. At `comboStreak >= 2`, the blade shifts
- * from ice-cyan to fiery golden-amber and gains a subtle width boost.
+ * Pure presentation helper mapping the active combo streak (`0..N`) and chosen
+ * `bladeStyle` to the blade ribbon and pointer palette. At `comboStreak >= 2`,
+ * the blade shifts to fiery golden-amber and gains a subtle width boost.
  */
-export function bladePaletteForStreak(comboStreak = 0): BladePaletteState {
+export function bladePaletteForStreak(
+  comboStreak = 0,
+  bladeStyle: BladeStyleId = 'steel',
+): BladePaletteState {
+  const descriptor = bladeStyles[bladeStyle];
   const safeStreak =
     Number.isFinite(comboStreak) && comboStreak >= 2 ? Math.min(6, Math.trunc(comboStreak)) : 0;
   if (safeStreak >= 2) {
     return {
+      bladeStyle: descriptor.id,
       comboActive: true,
       trailColor: comboTrailColor,
       pointerColor: comboPointerColor,
@@ -316,9 +413,10 @@ export function bladePaletteForStreak(comboStreak = 0): BladePaletteState {
     };
   }
   return {
+    bladeStyle: descriptor.id,
     comboActive: false,
-    trailColor,
-    pointerColor,
+    trailColor: descriptor.trailColor,
+    pointerColor: descriptor.pointerColor,
     widthBoost: 1,
   };
 }

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   backdropSlotName,
   bladePaletteForStreak,
+  bladeStyleIds,
+  bladeStyles,
   cameraParallaxOffset,
   comboTrailColor,
   flashPoolSize,
@@ -10,6 +12,7 @@ import {
   fruitSlotNames,
   hitFeedbackPoolSize,
   hitSlotNames,
+  isBladeStyleUnlocked,
   pointerSlotName,
   pooledVisualSlots,
   sparkPoolSize,
@@ -67,6 +70,23 @@ describe('pooled visuals', () => {
     expect(doubleCombo.trailColor).toEqual(comboTrailColor);
     expect(doubleCombo.widthBoost).toBeGreaterThan(1);
     expect(quadCombo.widthBoost).toBeGreaterThan(doubleCombo.widthBoost);
+
+    // Custom Dojo blade styles use their own trail/pointer palettes when not in combo overdrive.
+    const sakuraSolo = bladePaletteForStreak(1, 'sakura');
+    expect(sakuraSolo.comboActive).toBe(false);
+    expect(sakuraSolo.bladeStyle).toBe('sakura');
+    expect(sakuraSolo.trailColor).toEqual(bladeStyles.sakura.trailColor);
+
+    // Unlock thresholds gate Sakura (15), Glacier (30), and Dragon (50).
+    expect(bladeStyleIds).toEqual(['steel', 'bamboo', 'sakura', 'frost', 'dragon']);
+    expect(isBladeStyleUnlocked('steel', 0)).toBe(true);
+    expect(isBladeStyleUnlocked('bamboo', 0)).toBe(true);
+    expect(isBladeStyleUnlocked('sakura', 14)).toBe(false);
+    expect(isBladeStyleUnlocked('sakura', 15)).toBe(true);
+    expect(isBladeStyleUnlocked('frost', 29)).toBe(false);
+    expect(isBladeStyleUnlocked('frost', 30)).toBe(true);
+    expect(isBladeStyleUnlocked('dragon', 49)).toBe(false);
+    expect(isBladeStyleUnlocked('dragon', 50)).toBe(true);
   });
 
   it('computes bounded 3D camera parallax sway for tracked pointers and zeroes out when lost', () => {
