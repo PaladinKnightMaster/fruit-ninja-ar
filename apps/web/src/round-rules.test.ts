@@ -6,12 +6,17 @@ import {
   defaultRoundDurationMs,
   defaultStrikeCooldownMs,
   formatRoundClock,
+  newlyUnlockedBlades,
+  nextUnlockedBladeStyle,
   readBestScore,
+  readMaxBestScore,
   readSavedAudioMuted,
+  readSavedBladeStyle,
   readSavedComfortPreset,
   readSavedGameMode,
   recordBestScore,
   saveAudioMuted,
+  saveBladeStyle,
   saveComfortPreset,
   saveGameMode,
 } from './round-rules';
@@ -155,6 +160,21 @@ describe('round rules tracker', () => {
     expect(readSavedAudioMuted(storage)).toBe(false);
     saveAudioMuted(true, storage);
     expect(readSavedAudioMuted(storage)).toBe(true);
+
+    // Dojo blade locker checks max best score across all 3 modes (45 in Zen unlocks up to frost).
+    expect(readMaxBestScore(storage)).toBe(45);
+    expect(readSavedBladeStyle(storage)).toBe('steel');
+    saveBladeStyle('frost', storage);
+    expect(readSavedBladeStyle(storage)).toBe('frost');
+    // Dragon requires 50 pts, so saving dragon while maxBest is 45 falls back to steel.
+    saveBladeStyle('dragon', storage);
+    expect(readSavedBladeStyle(storage)).toBe('steel');
+
+    expect(nextUnlockedBladeStyle('steel', 20)).toBe('bamboo');
+    expect(nextUnlockedBladeStyle('bamboo', 20)).toBe('sakura');
+    expect(nextUnlockedBladeStyle('sakura', 20)).toBe('steel');
+    expect(newlyUnlockedBlades(10, 32)).toEqual(['sakura', 'frost']);
+    expect(newlyUnlockedBlades(32, 32)).toEqual([]);
   });
 
   it('pauses the 60s countdown while freezeActive is true and adds a strike on bombHit', () => {

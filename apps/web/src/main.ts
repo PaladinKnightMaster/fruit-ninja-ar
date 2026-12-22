@@ -12,8 +12,18 @@ import { liveAdaptiveFilterConfig } from '@camera-slice/input-core';
 import type { ComfortZoomPreset } from '@camera-slice/input-core';
 import { createMousePointerProvider, mouseTargetFromElement } from '@camera-slice/input-mouse';
 import { createTouchPointerProvider, touchTargetFromElement } from '@camera-slice/input-touch';
-import { createFreshPointerGate, createMinimalMouseScene } from '@camera-slice/renderer-playcanvas';
-import type { FreshPointerGate, MinimalMouseScene, SceneFrame } from '@camera-slice/renderer-playcanvas';
+import {
+  bladeStyles,
+  createFreshPointerGate,
+  createMinimalMouseScene,
+  isBladeStyleUnlocked,
+} from '@camera-slice/renderer-playcanvas';
+import type {
+  BladeStyleId,
+  FreshPointerGate,
+  MinimalMouseScene,
+  SceneFrame,
+} from '@camera-slice/renderer-playcanvas';
 import { VisionAdapterError, createIndexTipWorkerClient, visionErrorMessage } from '@camera-slice/vision-mediapipe';
 import type { IndexTipVision } from '@camera-slice/vision-mediapipe';
 import { createCameraPreviewWrapper, mountCameraPreview } from './camera-preview';
@@ -41,12 +51,17 @@ import { advancePlayableFrame } from './playable-frame';
 import {
   createRoundRulesTracker,
   mountRoundStatusHud,
+  newlyUnlockedBlades,
+  nextUnlockedBladeStyle,
   readBestScore,
+  readMaxBestScore,
   readSavedAudioMuted,
+  readSavedBladeStyle,
   readSavedComfortPreset,
   readSavedGameMode,
   recordBestScore,
   saveAudioMuted,
+  saveBladeStyle,
   saveComfortPreset,
   saveGameMode,
 } from './round-rules';
@@ -180,6 +195,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     const roundStatusHud = mountRoundStatusHud(document.body);
     let selectedGameMode: GameModeId = readSavedGameMode();
     let currentComfortPreset: ComfortZoomPreset = readSavedComfortPreset();
+    let selectedBladeStyle: BladeStyleId = readSavedBladeStyle();
     let bestScore = readBestScore(undefined, selectedGameMode);
     let audioMuted = readSavedAudioMuted();
     activeScene.setAudioMuted(audioMuted);
@@ -190,9 +206,12 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     const slashRetryGate = createSlashRetryGate();
     const modeDescription = document.querySelector<HTMLElement>('#mode-description');
     const modePills = Array.from(document.querySelectorAll<HTMLButtonElement>('.mode-pill'));
+    const bladeDescription = document.querySelector<HTMLElement>('#blade-description');
+    const bladePills = Array.from(document.querySelectorAll<HTMLButtonElement>('.blade-pill'));
     const audioMuteToggle = document.querySelector<HTMLButtonElement>('#audio-mute-toggle');
     const resultsHeading = document.querySelector<HTMLElement>('#results-heading');
     const resultsNewBest = document.querySelector<HTMLElement>('#results-new-best');
+    const resultsBladeUnlocked = document.querySelector<HTMLElement>('#results-blade-unlocked');
     const resultsRankBadge = document.querySelector<HTMLElement>('#results-rank-badge');
     const resultsRankTitle = document.querySelector<HTMLElement>('#results-rank-title');
     const resultsTotalScore = document.querySelector<HTMLElement>('#results-total-score');
@@ -256,6 +275,70 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         syncModeSelectorUi();
       });
     }
+
+    function syncBladeLockerUi(): void {
+      const maxBest = readMaxBestScore();
+      if (!isBladeStyleUnlocked(selectedBladeStyle, maxBest)) {
+        selectedBladeStyle = 'steel';
+      }
+      for (const pill of bladePills) {
+        const rawBlade = pill.dataset['blade'];
+        if (
+          rawBlade !== 'steel' &&
+          rawBlade !== 'bamboo' &&
+          rawBlade !== 'sakura' &&
+          rawBlade !== 'frost' &&
+          rawBlade !== 'dragon'
+        ) {
+          continue;
+        }
+        const desc = bladeStyles[rawBlade];
+        const unlocked = isBladeStyleUnlocked(rawBlade, maxBest);
+        const equipped = rawBlade === selectedBladeStyle;
+        pill.setAttribute('aria-pressed', equipped ? 'true' : 'false');
+        if (unlocked) {
+          delete pill.dataset['locked'];
+          pill.title = `${desc.label} · ${desc.subtitle}`;
+        } else {
+          pill.dataset['locked'] = 'true';
+          pill.title = `Locked · Score ${desc.unlockScore}+ pts in any mode to unlock ${desc.label}`;
+        }
+        const tag = pill.querySelector<HTMLElement>('.blade-unlock-tag');
+        if (tag) {
+          tag.textContent = equipped
+            ? 'EQUIPPED'
+            : unlocked
+              ? 'READY'
+              : `${desc.unlockScore} PT`;
+        }
+      }
+      if (bladeDescription) {
+        const activeDesc = bladeStyles[selectedBladeStyle];
+        bladeDescription.textContent = `${activeDesc.label} · ${activeDesc.subtitle}`;
+      }
+    }
+    syncBladeLockerUi();
+
+    for (const pill of bladePills) {
+      pill.addEventListener('click', () => {
+        const rawBlade = pill.dataset['blade'];
+        if (
+          rawBlade !== 'steel' &&
+          rawBlade !== 'bamboo' &&
+          rawBlade !== 'sakura' &&
+          rawBlade !== 'frost' &&
+          rawBlade !== 'dragon'
+        ) {
+          return;
+        }
+        if (!isBladeStyleUnlocked(rawBlade, readMaxBestScore())) {
+          return;
+        }
+        selectedBladeStyle = rawBlade;
+        saveBladeStyle(selectedBladeStyle);
+        syncBladeLockerUi();
+      });
+    }
     let recenteredFlashUntilMs = 0;
     const selection: CameraPointerSelection = { useCamera: false };
 
@@ -288,6 +371,12 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       }
       if (event.key === 'm' || event.key === 'M') {
         toggleAudioMute();
+        return;
+      }
+      if (event.key === 'b' || event.key === 'B') {
+        selectedBladeStyle = nextUnlockedBladeStyle(selectedBladeStyle, readMaxBestScore());
+        saveBladeStyle(selectedBladeStyle);
+        syncBladeLockerUi();
         return;
       }
       if (
@@ -477,7 +566,22 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       }
       const calloutSnapshot = calloutTracker.snapshot();
       const rulesSnapshot = roundRules.snapshot();
+      const previousMaxBest = readMaxBestScore();
       const recordedBest = recordBestScore(shownScore, undefined, selectedGameMode);
+      const nextMaxBest = readMaxBestScore();
+      const unlockedThisRound = newlyUnlockedBlades(previousMaxBest, nextMaxBest);
+      if (unlockedThisRound.length > 0) {
+        const newestBlade = unlockedThisRound[unlockedThisRound.length - 1]!;
+        selectedBladeStyle = newestBlade;
+        saveBladeStyle(selectedBladeStyle);
+        if (resultsBladeUnlocked) {
+          resultsBladeUnlocked.textContent = `NEW BLADE: ${bladeStyles[newestBlade].label.toUpperCase()}!`;
+          resultsBladeUnlocked.hidden = false;
+        }
+      } else if (resultsBladeUnlocked) {
+        resultsBladeUnlocked.hidden = true;
+      }
+      syncBladeLockerUi();
       bestScore = recordedBest.bestScore;
       activeScene.playRoundEnd(endReason, recordedBest.isNewBest);
 
@@ -538,6 +642,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       nodes.startMouse.disabled = false;
       nodes.startCamera.disabled = false;
       nodes.startCamera.textContent = cameraChoiceLabel;
+      syncBladeLockerUi();
 
       const isCameraHandsfree = selection.useCamera && camera !== null;
       if (isCameraHandsfree) {
@@ -597,6 +702,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
           pointer: cameraPointer,
           events: [],
           nowMs: frameNowMs,
+          bladeStyle: selectedBladeStyle,
         };
       }
       if (phase !== 'playing' || !session) {
@@ -725,6 +831,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       return {
         ...advanced.frame,
         comboStreak: callouts.currentStreak,
+        bladeStyle: selectedBladeStyle,
       };
     });
 

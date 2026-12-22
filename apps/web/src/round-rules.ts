@@ -1,5 +1,7 @@
 import type { GameEvent } from '@camera-slice/contracts';
 import type { ComfortZoomPreset } from '@camera-slice/input-core';
+import { bladeStyleIds, bladeStyles, isBladeStyleUnlocked } from '@camera-slice/renderer-playcanvas';
+import type { BladeStyleId } from '@camera-slice/renderer-playcanvas';
 import type { GameModeId } from './game-modes';
 import type { RoundEndReason } from './shell-flow';
 
@@ -392,6 +394,78 @@ export function saveAudioMuted(
   } catch {
     // Ignore storage errors.
   }
+}
+
+export const savedBladeStyleStorageKey = 'camera-slice.blade-style.v1';
+
+/** Returns the highest saved personal-best score across Arcade, Classic, and Zen. */
+export function readMaxBestScore(storage: StorageLike | null = defaultStorage()): number {
+  return Math.max(
+    readBestScore(storage, 'arcade'),
+    readBestScore(storage, 'classic'),
+    readBestScore(storage, 'zen'),
+  );
+}
+
+/** Reads the saved Dojo blade style if unlocked for `readMaxBestScore(storage)`, or `'steel'`. */
+export function readSavedBladeStyle(storage: StorageLike | null = defaultStorage()): BladeStyleId {
+  if (!storage) {
+    return 'steel';
+  }
+  try {
+    const raw = storage.getItem(savedBladeStyleStorageKey);
+    if (
+      raw === 'steel' ||
+      raw === 'bamboo' ||
+      raw === 'sakura' ||
+      raw === 'frost' ||
+      raw === 'dragon'
+    ) {
+      if (isBladeStyleUnlocked(raw, readMaxBestScore(storage))) {
+        return raw;
+      }
+    }
+    return 'steel';
+  } catch {
+    return 'steel';
+  }
+}
+
+export function saveBladeStyle(
+  style: BladeStyleId,
+  storage: StorageLike | null = defaultStorage(),
+): void {
+  try {
+    storage?.setItem?.(savedBladeStyleStorageKey, style);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function nextUnlockedBladeStyle(
+  current: BladeStyleId,
+  maxBestScore: number,
+): BladeStyleId {
+  const unlocked = bladeStyleIds.filter((id) => isBladeStyleUnlocked(id, maxBestScore));
+  if (unlocked.length === 0) {
+    return 'steel';
+  }
+  const index = unlocked.indexOf(current);
+  return unlocked[(index + 1) % unlocked.length] ?? 'steel';
+}
+
+export function newlyUnlockedBlades(
+  previousMaxBest: number,
+  nextMaxBest: number,
+): BladeStyleId[] {
+  const prev = Math.max(0, Math.floor(previousMaxBest));
+  const next = Math.max(0, Math.floor(nextMaxBest));
+  if (next <= prev) {
+    return [];
+  }
+  return bladeStyleIds.filter(
+    (id) => bladeStyles[id].unlockScore > prev && bladeStyles[id].unlockScore <= next,
+  );
 }
 
 export interface RoundStatusHud {

@@ -1,6 +1,8 @@
 import type { GameEvent, PointerState } from '@camera-slice/contracts';
 import { sparkSpeedScale } from './effects';
 import { fruitKindIndex } from './fruit-art';
+import { bladeStyles } from './scene-config';
+import type { BladeStyleId } from './scene-config';
 
 /**
  * Layered Web Audio synthesis for fruit slices, blade air-whooshes, wave
@@ -99,7 +101,7 @@ export interface SliceAudio {
   /** Plays for `fruit-sliced` events. */
   playEvents(events: readonly GameEvent[]): void;
   /** Plays a speed-pitched blade air-whoosh when a continuous slash activates. */
-  playWhoosh(pointer: PointerState | null): void;
+  playWhoosh(pointer: PointerState | null, bladeStyle?: BladeStyleId): void;
   /** Plays a soft upward launch pop when a fruit wave spawns. */
   playToss(waveSize?: number): void;
   /** Plays a low muted wooden thud when a fruit wave is missed. */
@@ -250,17 +252,24 @@ export function sliceSoundProfile(
 }
 
 /**
- * Pure acoustic profile for an air-slash blade whoosh scaled by pointer speed.
+ * Pure acoustic profile for an air-slash blade whoosh scaled by pointer speed
+ * and the equipped Dojo blade style timbre.
  */
-export function whooshSoundProfile(slashSpeed: number): WhooshSoundProfile {
+export function whooshSoundProfile(
+  slashSpeed: number,
+  bladeStyle: BladeStyleId = 'steel',
+): WhooshSoundProfile {
   const scale = sparkSpeedScale(slashSpeed);
+  const style = bladeStyles[bladeStyle];
+  const pitchMul = style.whooshPitchScale;
+  const filterMul = style.whooshFilterScale;
   return {
     durationSeconds: 0.095 + 0.018 * (scale - 0.65),
-    toneStartHz: 185 * (0.88 + 0.24 * scale),
-    toneEndHz: 92,
-    filterStartHz: 420 * (0.85 + 0.3 * scale),
-    filterPeakHz: 1580 * (0.85 + 0.42 * scale),
-    filterEndHz: 340,
+    toneStartHz: 185 * (0.88 + 0.24 * scale) * pitchMul,
+    toneEndHz: 92 * pitchMul,
+    filterStartHz: 420 * (0.85 + 0.3 * scale) * filterMul,
+    filterPeakHz: 1580 * (0.85 + 0.42 * scale) * filterMul,
+    filterEndHz: 340 * filterMul,
     peakGain: Math.min(0.042, Math.max(0.018, 0.024 * (0.75 + 0.3 * scale))),
   };
 }
@@ -501,7 +510,7 @@ export function createSliceAudio(createContext?: () => AudioContext | null): Sli
         played += 1;
       }
     },
-    playWhoosh(pointer: PointerState | null): void {
+    playWhoosh(pointer: PointerState | null, bladeStyle: BladeStyleId = 'steel'): void {
       const activeSlash =
         pointer !== null &&
         pointer.trackingState === 'tracked' &&
@@ -521,7 +530,7 @@ export function createSliceAudio(createContext?: () => AudioContext | null): Sli
         return;
       }
       lastWhooshTime = now;
-      const profile = whooshSoundProfile(pointer.speed);
+      const profile = whooshSoundProfile(pointer.speed, bladeStyle);
       voices += 1;
       if (!startBladeWhoosh(ctx, profile, noiseBufferOrNull(ctx), releaseVoice)) {
         releaseVoice();

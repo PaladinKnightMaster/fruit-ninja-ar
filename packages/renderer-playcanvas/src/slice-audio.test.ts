@@ -245,9 +245,15 @@ describe('createSliceAudio', () => {
     audio.playMiss();
     expect(startedFrequencies).toHaveLength(3);
 
-    // Acoustic profiles scale as expected.
+    // Acoustic profiles scale as expected across speeds and Dojo blade styles.
     expect(whooshSoundProfile(0.004).filterPeakHz).toBeGreaterThan(
       whooshSoundProfile(0.001).filterPeakHz,
+    );
+    expect(whooshSoundProfile(0.003, 'frost').filterPeakHz).toBeGreaterThan(
+      whooshSoundProfile(0.003, 'steel').filterPeakHz,
+    );
+    expect(whooshSoundProfile(0.003, 'dragon').toneStartHz).toBeLessThan(
+      whooshSoundProfile(0.003, 'bamboo').toneStartHz,
     );
     expect(tossSoundProfile(3).endHz).toBeGreaterThan(tossSoundProfile(1).startHz);
     expect(missSoundProfile().startHz).toBeGreaterThan(missSoundProfile().endHz);

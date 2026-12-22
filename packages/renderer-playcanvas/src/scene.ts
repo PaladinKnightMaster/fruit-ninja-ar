@@ -48,6 +48,8 @@ import {
   backdropSlotName,
   backgroundColor,
   bladePaletteForStreak,
+  bladeStyleIds,
+  bladeStyles,
   cameraDistance,
   cameraParallaxOffset,
   comboPointerColor,
@@ -65,7 +67,6 @@ import {
   hitFeedbackRadius,
   hitSlotNames,
   orthoHalfHeight,
-  pointerColor,
   pointerMarkerRadius,
   pointerPlaneZ,
   pointerSlotName,
@@ -81,11 +82,11 @@ import {
   splatterRadiusScale,
   splatterSlotNames,
   targetPlaneZ,
-  trailColor,
   trailMarkerRadius,
   trailPlaneZ,
   trailSlotNames,
 } from './scene-config';
+import type { BladeStyleId } from './scene-config';
 import { createSliceAudio } from './slice-audio';
 import { presentSlashTrail, trailSegmentPose } from './slash-trail';
 import type { TrailPoint } from './slash-trail';
@@ -105,6 +106,8 @@ export interface SceneFrame {
   nowMs: number;
   /** Optional active combo streak (`>= 2` shifts the blade ribbon to fiery gold). */
   comboStreak?: number;
+  /** Optional equipped Dojo blade style (`steel`, `bamboo`, `sakura`, `frost`, `dragon`). */
+  bladeStyle?: BladeStyleId;
 }
 
 /**
@@ -264,9 +267,16 @@ export async function createMinimalMouseScene(
     );
     const backdropMaterial = createBackdropMaterial(library.dojoWoodTexture);
     const juiceSparkMaterials = fruitJuiceColors.map((color) => createFlatMaterial(color));
-    const pointerMaterial = createFlatMaterial(pointerColor);
+    const stylePointerMaterials = Object.fromEntries(
+      bladeStyleIds.map((id) => [id, createFlatMaterial(bladeStyles[id].pointerColor)]),
+    ) as Record<BladeStyleId, StandardMaterial>;
+    const styleTrailMaterials = Object.fromEntries(
+      bladeStyleIds.map((id) => [
+        id,
+        createGlowMaterial(library.bladeGlowTexture, bladeStyles[id].trailColor),
+      ]),
+    ) as Record<BladeStyleId, StandardMaterial>;
     const comboPointerMaterial = createFlatMaterial(comboPointerColor);
-    const trailMaterial = createGlowMaterial(library.bladeGlowTexture, trailColor);
     const comboTrailMaterial = createGlowMaterial(library.bladeGlowTexture, comboTrailColor);
     const flashMaterial = createGlowMaterial(library.shockwaveRingTexture, flashColor);
     const sparkMaterial = createFlatMaterial(sparkColor);
@@ -279,9 +289,9 @@ export async function createMinimalMouseScene(
     const splatterSlots = splatterSlotNames.map((name) =>
       createSplatter(name, library, splatterMaterials, app),
     );
-    const pointer = createSphere(pointerSlotName, pointerMaterial, app);
+    const pointer = createSphere(pointerSlotName, stylePointerMaterials.steel, app);
     const trailEntities = trailSlotNames.map((name) =>
-      createDisc(name, library, trailMaterial, app),
+      createDisc(name, library, styleTrailMaterials.steel, app),
     );
     const flashEntities = flashSlotNames.map((name) =>
       createDisc(name, library, flashMaterial, app),
@@ -348,7 +358,7 @@ export async function createMinimalMouseScene(
       trail = presentSlashTrail(trail, frame.pointer, trailEntities.length);
       try {
         sliceAudio.playEvents(frame.events);
-        sliceAudio.playWhoosh(frame.pointer);
+        sliceAudio.playWhoosh(frame.pointer, frame.bladeStyle);
         let spawnedCount = 0;
         let missedCount = 0;
         for (const event of frame.events) {
@@ -396,11 +406,14 @@ export async function createMinimalMouseScene(
         shakeY = Math.cos(frame.nowMs * 0.125) * mag;
       }
       camera.setLocalPosition(smoothedParallaxX + shakeX, smoothedParallaxY + shakeY, cameraDistance);
-      const bladePalette = bladePaletteForStreak(frame.comboStreak ?? 0);
-      const activeTrailMaterial = bladePalette.comboActive ? comboTrailMaterial : trailMaterial;
+      const equippedStyle: BladeStyleId = frame.bladeStyle ?? 'steel';
+      const bladePalette = bladePaletteForStreak(frame.comboStreak ?? 0, equippedStyle);
+      const activeTrailMaterial = bladePalette.comboActive
+        ? comboTrailMaterial
+        : styleTrailMaterials[equippedStyle];
       const activePointerMaterial = bladePalette.comboActive
         ? comboPointerMaterial
-        : pointerMaterial;
+        : stylePointerMaterials[equippedStyle];
       placeBackdrop(backdrop, viewAspect);
       placeActiveFruits(fruitSlots, activeVisuals, viewAspect, library, skinMaterials);
       placeHitFeedback(hitSlots, hitVisuals, frame.nowMs, viewAspect, library, skinMaterials, fleshMaterials);
@@ -538,10 +551,10 @@ export async function createMinimalMouseScene(
           ...fleshMaterials,
           ...splatterMaterials,
           ...juiceSparkMaterials,
+          ...Object.values(stylePointerMaterials),
+          ...Object.values(styleTrailMaterials),
           backdropMaterial,
-          pointerMaterial,
           comboPointerMaterial,
-          trailMaterial,
           comboTrailMaterial,
           flashMaterial,
           sparkMaterial,

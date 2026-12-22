@@ -28,6 +28,16 @@ test.describe('Camera Slice app shell', () => {
     await expect(audioMuteToggle).toHaveText('Muted [M]');
     await expect(audioMuteToggle).toHaveAttribute('aria-pressed', 'true');
 
+    const steelPill = page.locator('.blade-pill[data-blade="steel"]');
+    const bambooPill = page.locator('.blade-pill[data-blade="bamboo"]');
+    const sakuraPill = page.locator('.blade-pill[data-blade="sakura"]');
+    const bladeDescription = page.locator('#blade-description');
+    await expect(steelPill).toHaveAttribute('aria-pressed', 'true');
+    await expect(sakuraPill).toHaveAttribute('data-locked', 'true');
+    await bambooPill.click();
+    await expect(bambooPill).toHaveAttribute('aria-pressed', 'true');
+    await expect(bladeDescription).toContainText('Jade Bamboo');
+
     await startMouse.click();
 
     await expect(menu).toBeHidden();

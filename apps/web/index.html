@@ -388,7 +388,8 @@
       #freeze-vignette[hidden],
       #hand-radar-hud[hidden],
       #slash-retry-orb[hidden],
-      #results-new-best[hidden] {
+      #results-new-best[hidden],
+      #results-blade-unlocked[hidden] {
         display: none !important;
       }
 
@@ -469,10 +470,101 @@
       }
 
       #mode-description {
-        margin: 0 0 16px;
+        margin: 0 0 12px;
         font-size: 12.5px;
         color: #ffd98e;
         min-height: 1.2em;
+      }
+
+      #blade-locker {
+        margin: 0 0 14px;
+        padding: 10px 10px 9px;
+        background: rgba(12, 8, 5, 0.52);
+        border: 1px solid rgba(255, 198, 92, 0.22);
+        border-radius: 12px;
+      }
+
+      #blade-locker-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin: 0 0 7px;
+      }
+
+      #blade-locker-title {
+        font: 800 10.5px/1.2 sans-serif;
+        letter-spacing: 0.08em;
+        color: #ccb795;
+      }
+
+      #blade-description {
+        font: 700 11px/1.2 sans-serif;
+        color: #ffe29a;
+      }
+
+      #blade-selector {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 6px;
+      }
+
+      .blade-pill {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        padding: 6px 4px;
+        color: #e8dcc8;
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid rgba(255, 198, 92, 0.22);
+        border-radius: 8px;
+        font: 700 11px/1.15 sans-serif;
+        cursor: pointer;
+        transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
+      }
+
+      .blade-pill[aria-pressed='true'] {
+        color: #fff9ea;
+        background: rgba(255, 196, 68, 0.22);
+        border-color: #ffd875;
+        box-shadow: 0 0 12px rgba(255, 194, 64, 0.35);
+      }
+
+      .blade-pill[data-locked='true'] {
+        opacity: 0.48;
+        cursor: not-allowed;
+        border-style: dashed;
+      }
+
+      .blade-swatch {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        box-shadow: 0 0 8px currentColor;
+      }
+
+      .blade-unlock-tag {
+        font: 800 8.5px/1.1 sans-serif;
+        letter-spacing: 0.04em;
+        color: #bda889;
+      }
+
+      .blade-pill[aria-pressed='true'] .blade-unlock-tag {
+        color: #ffe082;
+      }
+
+      #results-blade-unlocked {
+        display: inline-block;
+        margin: 0 0 10px 6px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        background: rgba(82, 245, 148, 0.18);
+        border: 1px solid #52f594;
+        color: #98ffc1;
+        font: 800 11px/1.2 sans-serif;
+        letter-spacing: 0.06em;
       }
 
       #results-rank-row {
@@ -708,6 +800,39 @@
           </button>
         </div>
         <p id="mode-description">60s blitz + Freeze, Frenzy &amp; Dojo Bombs</p>
+        <div id="blade-locker">
+          <div id="blade-locker-header">
+            <span id="blade-locker-title">DOJO BLADE · [B]</span>
+            <span id="blade-description">Wind Steel · Crisp dojo katana</span>
+          </div>
+          <div id="blade-selector" role="group" aria-label="Dojo blade style">
+            <button type="button" class="blade-pill" data-blade="steel" aria-pressed="true">
+              <span class="blade-swatch" style="background: #dbedff; color: #dbedff"></span>
+              <span>Steel</span>
+              <span class="blade-unlock-tag">EQUIPPED</span>
+            </button>
+            <button type="button" class="blade-pill" data-blade="bamboo" aria-pressed="false">
+              <span class="blade-swatch" style="background: #52f594; color: #52f594"></span>
+              <span>Bamboo</span>
+              <span class="blade-unlock-tag">READY</span>
+            </button>
+            <button type="button" class="blade-pill" data-blade="sakura" aria-pressed="false">
+              <span class="blade-swatch" style="background: #ff61ad; color: #ff61ad"></span>
+              <span>Sakura</span>
+              <span class="blade-unlock-tag">15 PT</span>
+            </button>
+            <button type="button" class="blade-pill" data-blade="frost" aria-pressed="false">
+              <span class="blade-swatch" style="background: #3de0ff; color: #3de0ff"></span>
+              <span>Glacier</span>
+              <span class="blade-unlock-tag">30 PT</span>
+            </button>
+            <button type="button" class="blade-pill" data-blade="dragon" aria-pressed="false">
+              <span class="blade-swatch" style="background: #ff8f1f; color: #ff8f1f"></span>
+              <span>Dragon</span>
+              <span class="blade-unlock-tag">50 PT</span>
+            </button>
+          </div>
+        </div>
         <div id="menu-choices">
           <button id="start-camera" type="button" disabled>
             Start camera and move your index finger to slice.
@@ -721,6 +846,7 @@
       <div class="panel">
         <h2 id="results-heading">Round Complete</h2>
         <div id="results-new-best" hidden>NEW PERSONAL BEST!</div>
+        <div id="results-blade-unlocked" hidden>NEW BLADE UNLOCKED!</div>
         <div id="results-rank-row">
           <span id="results-rank-badge" data-grade="C">C</span>
           <div id="results-rank-meta">
