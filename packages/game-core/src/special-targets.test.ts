@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { gameplayConfig, quietWorld, restingFruit, slashThrough } from '../test/harness';
 import {
   BOMB_TARGET_TYPE,
+  BOSS_TARGET_TYPE,
   DeterministicClock,
   FREEZE_TARGET_TYPE,
   FRENZY_TARGET_TYPE,
   SeededRandomSource,
   bombSliceScorePenalty,
+  bossFinisherBonusPoints,
+  bossMaxStageHits,
+  bossRehitGraceMs,
   createPlayableSession,
   freezeTimeScale,
 } from './index';
@@ -86,5 +90,71 @@ describe('special targets: dojo bombs, freeze slow-mo, and frenzy bursts', () =>
     const spawned = events.filter((e) => e.type === 'fruit-spawned');
     expect(spawned.length).toBe(5);
     expect(session.activeFruits()).toHaveLength(3);
+  });
+
+  it('chains a 5-stage Boss Pomegranate rapid multi-slice finisher with rebound grace and bursts on the 5th hit', () => {
+    const clock = new DeterministicClock(0);
+    const session = createPlayableSession({
+      clock,
+      random: new SeededRandomSource(33),
+      config: gameplayConfig(),
+      simulation: quietWorld({
+        autoSpawn: false,
+        gravity: 0,
+        fixedStepMs: 16,
+        pointsPerSlice: 1,
+      }),
+    });
+
+    const initialBoss = session.triggerBossFinale();
+    expect(initialBoss?.id).toBe('boss-stage-1-1');
+    expect(initialBoss?.type).toBe(BOSS_TARGET_TYPE);
+    // Calling triggerBossFinale a second time in the same round is a no-op.
+    expect(session.triggerBossFinale()).toBeNull();
+
+    // Move stage-1 boss to the slash line (0.5, 0.5) by spawning a stationary stage-1 boss at center
+    // or slicing through y = 1.05. Here we test slicing stage 1..5 at y = 0.5:
+    const bossClock = new DeterministicClock(0);
+    const bossSession = createPlayableSession({
+      clock: bossClock,
+      random: new SeededRandomSource(44),
+      config: gameplayConfig(),
+      simulation: quietWorld({
+        autoSpawn: false,
+        gravity: 0,
+        fixedStepMs: 16,
+        pointsPerSlice: 1,
+      }),
+    });
+    bossSession.spawnFruit({
+      ...restingFruit('boss-stage-1-1', { x: 0.5, y: 0.5 }),
+      type: BOSS_TARGET_TYPE,
+    });
+
+    for (let stage = 1; stage <= bossMaxStageHits; stage += 1) {
+      const hitEvents = bossSession.update(slashThrough(bossClock.nowMs()));
+      const sliced = hitEvents.filter((e) => e.type === 'fruit-sliced');
+      expect(sliced).toHaveLength(1);
+      expect(bossSession.specialEffectState().bossHits).toBe(stage);
+
+      if (stage < bossMaxStageHits) {
+        // Immediate same-timestamp slash before bossRehitGraceMs (64ms) does NOT slice the next stage.
+        const premature = bossSession.update(slashThrough(bossClock.nowMs()));
+        expect(premature.filter((e) => e.type === 'fruit-sliced')).toHaveLength(0);
+
+        // Advance past bossRehitGraceMs so the rebounding stage promotes to 'active'.
+        bossClock.advance(bossRehitGraceMs);
+        bossSession.update(null);
+      }
+    }
+
+    const finalState = bossSession.specialEffectState();
+    expect(finalState.bossHits).toBe(bossMaxStageHits);
+    expect(finalState.bossDefeated).toBe(true);
+    expect(finalState.bossActive).toBe(false);
+    // 5 stage slices (5 * 1) + bossFinisherBonusPoints (5) = 10 total simulation score
+    expect(bossSession.score()).toBe(bossMaxStageHits + bossFinisherBonusPoints);
+    // Final hit also launches the 3-fruit celebratory burst
+    expect(bossSession.activeFruits()).toHaveLength(3);
   });
 });

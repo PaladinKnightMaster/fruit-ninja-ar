@@ -605,8 +605,10 @@ function placeActiveFruits(
       continue;
     }
     assignWhole(slot, fruitKindIndex(visual.fruitId, visual.fruitType), library, skins);
+    const isBoss = visual.fruitType === 'boss' || visual.fruitId.startsWith('boss-');
+    const pulse = isBoss ? 1 + 0.05 * Math.sin(visual.rotation * 6) : 1;
     const scale = sphereScaleForGameplayRadius(
-      visual.colliderRadius,
+      visual.colliderRadius * pulse,
       aspect,
       orthoHalfHeight,
       primitiveSphereRadius,

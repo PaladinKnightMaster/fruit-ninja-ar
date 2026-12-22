@@ -84,6 +84,14 @@ export function authoredFruitTextures(
       splatter: buildJuiceSplatter(safeSize, { r: 255, g: 196, b: 42 }, 7),
     };
   }
+  if (kind === 8) {
+    return {
+      kind: name,
+      skin: buildBossSkin(safeSize),
+      flesh: buildBossFlesh(safeSize),
+      splatter: buildJuiceSplatter(safeSize, { r: 235, g: 24, b: 82 }, 8),
+    };
+  }
   return {
     kind: name,
     skin: buildAppleSkin(safeSize),
@@ -655,6 +663,64 @@ function buildFrenzyFlesh(size: number): RgbaTextureData {
       }
       const ray = 0.5 + 0.5 * Math.cos(angle * 8);
       writePixel(data, offset, 255, 96 + ray * 124, 52 + ray * 58, 255);
+    }
+  }
+  return { width: size, height: size, data };
+}
+
+function buildBossSkin(size: number): RgbaTextureData {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    const v = y / (size - 1);
+    const poleFade = Math.sin(v * Math.PI);
+    for (let x = 0; x < size; x += 1) {
+      const u = x / (size - 1);
+      const offset = (y * size + x) * 4;
+      // Golden royal calyx crown near the north pole (`v > 0.85`).
+      if (v > 0.85) {
+        const crownT = (v - 0.85) / 0.15;
+        writePixel(data, offset, 255, 195 + crownT * 45, 58 + crownT * 40, 255);
+        continue;
+      }
+      // Deep ruby-crimson pomegranate rind with 6 subtle golden meridian ribs.
+      const rib = Math.pow(0.5 + 0.5 * Math.cos(u * Math.PI * 2 * 6), 4) * poleFade;
+      const blush = 0.5 + 0.5 * Math.sin((u * 3 + v * 2) * Math.PI * 2);
+      const r = 186 + blush * 44 + rib * 65;
+      const g = 18 + blush * 16 + rib * 145;
+      const b = 52 + blush * 28 + rib * 35;
+      writePixel(data, offset, r, g, b, 255);
+    }
+  }
+  return { width: size, height: size, data };
+}
+
+function buildBossFlesh(size: number): RgbaTextureData {
+  const data = new Uint8Array(size * size * 4);
+  const chamberCount = 6;
+  for (let y = 0; y < size; y += 1) {
+    const ny = (y / (size - 1) - 0.5) * 2;
+    for (let x = 0; x < size; x += 1) {
+      const nx = (x / (size - 1) - 0.5) * 2;
+      const radius = Math.hypot(nx, ny);
+      const angle = Math.atan2(ny, nx);
+      const offset = (y * size + x) * 4;
+      if (radius >= 0.88) {
+        writePixel(data, offset, 192, 22, 58, 255);
+        continue;
+      }
+      // Creamy-golden pomegranate pith rind and 6 radial septa membranes.
+      const septum = Math.abs(Math.sin(angle * (chamberCount / 2)));
+      if (radius >= 0.78 || radius <= 0.13 || septum < 0.075) {
+        writePixel(data, offset, 252, 226, 158, 255);
+        continue;
+      }
+      // Jewel-like ruby pomegranate arils inside each chamber.
+      const aril =
+        0.5 + 0.5 * Math.sin(radius * 38) * Math.cos(angle * chamberCount * 3);
+      const r = 228 + aril * 27;
+      const g = 16 + aril * 54;
+      const b = 64 + aril * 48;
+      writePixel(data, offset, r, g, b, 255);
     }
   }
   return { width: size, height: size, data };

@@ -50,6 +50,10 @@ export interface RoundAdvanceOptions {
   freezeActive?: boolean;
   /** True while Frenzy rapid-burst is active, displayed in the HUD badge bar. */
   frenzyActive?: boolean;
+  /** True while the Final-Second Boss Pomegranate is active in the scene. */
+  bossActive?: boolean;
+  /** Number of hits (`0..5`) landed on the Boss Pomegranate this round. */
+  bossHits?: number;
   /** True when a Dojo Bomb was sliced on this frame, adding 1 strike (`✕`) immediately. */
   bombHit?: boolean;
 }
@@ -68,6 +72,8 @@ export interface RoundRulesSnapshot {
   readonly blitzEntered: boolean;
   readonly freezeActive: boolean;
   readonly frenzyActive: boolean;
+  readonly bossActive: boolean;
+  readonly bossHits: number;
   readonly shouldEndRound: boolean;
   readonly endReason: RoundEndReason | null;
 }
@@ -106,6 +112,8 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
   let blitzAnnounced = false;
   let freezeActive = false;
   let frenzyActive = false;
+  let bossActive = false;
+  let bossHits = 0;
   let frozenAccumulatedMs = 0;
   let totalMissedFruits = 0;
   let roundStartedAtMs = 0;
@@ -146,6 +154,8 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
       blitzEntered,
       freezeActive,
       frenzyActive,
+      bossActive,
+      bossHits,
       shouldEndRound,
       endReason,
     };
@@ -166,6 +176,8 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
       blitzAnnounced = false;
       freezeActive = false;
       frenzyActive = false;
+      bossActive = false;
+      bossHits = 0;
       frozenAccumulatedMs = 0;
       totalMissedFruits = 0;
       roundStartedAtMs = safeNow;
@@ -188,6 +200,11 @@ export function createRoundRulesTracker(config?: RoundRulesConfig): RoundRulesTr
       blitzEntered = false;
       freezeActive = Boolean(options?.freezeActive);
       frenzyActive = Boolean(options?.frenzyActive);
+      bossActive = Boolean(options?.bossActive);
+      bossHits =
+        options?.bossHits !== undefined && Number.isFinite(options.bossHits) && options.bossHits > 0
+          ? Math.trunc(options.bossHits)
+          : 0;
       const autoEndEnabled = options?.autoEndEnabled ?? true;
 
       if (
@@ -518,12 +535,17 @@ export function mountRoundStatusHud(parent: HTMLElement, maxStrikes = defaultMax
   frenzyNode.textContent = 'FRENZY';
   frenzyNode.hidden = true;
 
+  const bossNode = document.createElement('span');
+  bossNode.id = 'boss-badge';
+  bossNode.textContent = 'BOSS ×5';
+  bossNode.hidden = true;
+
   const frostVignette = document.createElement('div');
   frostVignette.id = 'freeze-vignette';
   frostVignette.hidden = true;
   frostVignette.setAttribute('aria-hidden', 'true');
 
-  container.append(timerNode, strikesNode, freezeNode, frenzyNode, blitzNode, bestNode);
+  container.append(timerNode, strikesNode, freezeNode, frenzyNode, bossNode, blitzNode, bestNode);
   parent.append(frostVignette, container);
 
   let lastClockText = '';
@@ -531,6 +553,8 @@ export function mountRoundStatusHud(parent: HTMLElement, maxStrikes = defaultMax
   let lastBlitz = false;
   let lastFreeze = false;
   let lastFrenzy = false;
+  let lastBossActive = false;
+  let lastBossHits = -1;
   let lastStrikes = -1;
   let lastStrikesVisible = true;
   let lastBest = -1;
@@ -573,6 +597,14 @@ export function mountRoundStatusHud(parent: HTMLElement, maxStrikes = defaultMax
       if (snapshot.frenzyActive !== lastFrenzy) {
         lastFrenzy = snapshot.frenzyActive;
         frenzyNode.hidden = !snapshot.frenzyActive;
+      }
+      if (snapshot.bossActive !== lastBossActive || snapshot.bossHits !== lastBossHits) {
+        lastBossActive = snapshot.bossActive;
+        lastBossHits = snapshot.bossHits;
+        bossNode.hidden = !snapshot.bossActive;
+        if (snapshot.bossActive) {
+          bossNode.textContent = `BOSS ${snapshot.bossHits}/5`;
+        }
       }
 
       if (snapshot.strikes !== lastStrikes) {

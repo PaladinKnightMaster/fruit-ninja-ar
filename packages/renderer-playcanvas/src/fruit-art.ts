@@ -6,13 +6,14 @@
  * gameplay-radius scale still fits the collider. +Z points toward the camera.
  */
 
-export const fruitKindCount = 8;
+export const fruitKindCount = 9;
 
 export const normalFruitKindCount = 5;
 
 export const BOMB_KIND_INDEX = 5;
 export const FREEZE_KIND_INDEX = 6;
 export const FRENZY_KIND_INDEX = 7;
+export const BOSS_KIND_INDEX = 8;
 
 export const fruitKindNames = [
   'apple',
@@ -23,12 +24,13 @@ export const fruitKindNames = [
   'bomb',
   'freeze',
   'frenzy',
+  'boss',
 ] as const;
 
 export type FruitKindName = (typeof fruitKindNames)[number];
 
 /**
- * Stable visual kind index. Special target ids (`bomb-*`, `freeze-*`, `frenzy-*`)
+ * Stable visual kind index. Special target ids (`bomb-*`, `freeze-*`, `frenzy-*`, `boss-*`)
  * or explicit `fruitType` values map to their dedicated authored meshes/textures;
  * normal fruits hash stably across the 5 fruit species (`0..4`).
  */
@@ -41,6 +43,9 @@ export function fruitKindIndex(fruitId: string, fruitType?: string): number {
   }
   if (fruitType === 'frenzy' || fruitId.startsWith('frenzy-') || fruitId === 'frenzy') {
     return FRENZY_KIND_INDEX;
+  }
+  if (fruitType === 'boss' || fruitId.startsWith('boss-') || fruitId === 'boss') {
+    return BOSS_KIND_INDEX;
   }
   let sum = 0;
   for (let index = 0; index < fruitId.length; index += 1) {
@@ -161,6 +166,19 @@ const frenzyProfile: readonly ProfilePoint[] = Array.from({ length: profileRings
   return { y, radius };
 });
 
+const bossProfile: readonly ProfilePoint[] = Array.from({ length: profileRings }, (_, index) => {
+  const t = index / (profileRings - 1);
+  const theta = 0.06 + t * (Math.PI - 0.12);
+  const sin = Math.sin(theta);
+  const cos = Math.cos(theta);
+  // Heavy-shouldered Royal Boss Pomegranate with pronounced upper calyx crown.
+  const crownFlare = index >= 12 ? 0.105 * Math.max(0, 1 - Math.abs(t - 0.87) / 0.15) : 0;
+  const shoulder = 1.02 + 0.05 * Math.sin(theta * 2);
+  const y = -0.5 * cos;
+  const radius = Math.max(0.07, 0.49 * sin * shoulder + crownFlare);
+  return { y, radius };
+});
+
 const profiles: readonly (readonly ProfilePoint[])[] = [
   appleProfile,
   citrusProfile,
@@ -170,6 +188,7 @@ const profiles: readonly (readonly ProfilePoint[])[] = [
   bombProfile,
   freezeProfile,
   frenzyProfile,
+  bossProfile,
 ];
 
 const wholeSegments = 28;

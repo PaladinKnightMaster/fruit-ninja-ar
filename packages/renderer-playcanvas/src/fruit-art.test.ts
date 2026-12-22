@@ -47,6 +47,7 @@ describe('authored fruit', () => {
     expect(fruitKindIndex('bomb-4')).toBe(5);
     expect(fruitKindIndex('freeze-7')).toBe(6);
     expect(fruitKindIndex('frenzy-9')).toBe(7);
+    expect(fruitKindIndex('boss-stage-1-12')).toBe(8);
   });
 
   it('produces smooth high-density 3D lathe meshes with unit-length normals for lighting', () => {

@@ -237,6 +237,23 @@ export function sliceSoundProfile(
       comboStep: Math.max(2, clampedCombo),
     };
   }
+  if (kind === 8) {
+    // Boss Pomegranate: punchy ruby aril burst + ascending stage harmonic bell.
+    const stageMatch = /^boss-stage-(\d+)-/.exec(fruitId);
+    const stage = stageMatch?.[1] ? Math.max(1, Math.min(5, Number.parseInt(stageMatch[1], 10))) : 1;
+    const stageStep = 1 + (stage - 1) * 0.14;
+    return {
+      kind,
+      durationSeconds: stage === 5 ? 0.28 : 0.19,
+      bodyStartHz: 360 * stageStep * brightBoost,
+      bodyEndHz: stage === 5 ? 1120 : 680 * stageStep,
+      splashCutoffStartHz: 2450 * stageStep,
+      splashCutoffEndHz: 940 * stageStep,
+      peakGain: stage === 5 ? 0.088 : 0.076,
+      chimeHz: 783.99 * stageStep,
+      comboStep: Math.max(stage, clampedCombo),
+    };
+  }
   // Apple: crisp, snappy bite.
   return {
     kind: 0,
