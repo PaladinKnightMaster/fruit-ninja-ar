@@ -404,12 +404,14 @@
         font-family: sans-serif;
       }
 
+      #menu[data-camera-handsfree='true'],
       #results[data-camera-handsfree='true'] {
         align-items: flex-start;
-        padding-top: 48px;
+        padding-top: 38px;
         pointer-events: none;
       }
 
+      #menu[data-camera-handsfree='true'] .panel,
       #results[data-camera-handsfree='true'] .panel {
         pointer-events: auto;
       }
@@ -582,31 +584,64 @@
 
       #slash-retry-orb {
         position: fixed;
-        left: 50%;
-        top: 72%;
+        inset: 0;
         z-index: 6;
+        pointer-events: none;
+      }
+
+      #slash-retry-label {
+        position: absolute;
+        left: 50%;
+        top: 57%;
         transform: translate(-50%, -50%);
-        width: 154px;
-        height: 154px;
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: rgba(12, 24, 34, 0.84);
+        border: 1px solid rgba(112, 236, 255, 0.45);
+        color: #bdf7ff;
+        font: 800 11px/1.2 sans-serif;
+        letter-spacing: 0.06em;
+        white-space: nowrap;
+      }
+
+      .slash-mode-orb {
+        position: absolute;
+        top: 72%;
+        transform: translate(-50%, -50%);
+        width: 122px;
+        height: 122px;
         border-radius: 50%;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        padding: 14px;
+        gap: 4px;
+        padding: 10px;
         text-align: center;
-        background: radial-gradient(circle at 38% 32%, rgba(124, 245, 255, 0.35), rgba(18, 46, 62, 0.86));
-        border: 2.5px dashed rgba(112, 236, 255, 0.85);
-        box-shadow: 0 0 28px rgba(84, 224, 255, 0.45), inset 0 0 18px rgba(124, 245, 255, 0.25);
+        background: radial-gradient(circle at 38% 32%, rgba(124, 245, 255, 0.28), rgba(18, 46, 62, 0.86));
+        border: 2.2px dashed rgba(112, 236, 255, 0.78);
+        box-shadow: 0 0 22px rgba(84, 224, 255, 0.35), inset 0 0 14px rgba(124, 245, 255, 0.2);
         color: #eaffff;
-        font: 800 12px/1.25 sans-serif;
-        letter-spacing: 0.05em;
-        pointer-events: none;
+        font: 800 11.5px/1.2 sans-serif;
+        letter-spacing: 0.04em;
       }
 
-      #slash-retry-orb[data-armed='false'] {
-        opacity: 0.62;
-        border-color: rgba(255, 206, 112, 0.6);
+      .slash-mode-orb[data-selected='true'] {
+        background: radial-gradient(circle at 38% 32%, rgba(255, 224, 118, 0.38), rgba(56, 36, 12, 0.88));
+        border: 2.5px dashed rgba(255, 214, 92, 0.95);
+        box-shadow: 0 0 28px rgba(255, 196, 56, 0.55), inset 0 0 18px rgba(255, 224, 118, 0.25);
+        color: #fff6d6;
+      }
+
+      .slash-mode-orb-sub {
+        font-size: 9.5px;
+        font-weight: 700;
+        opacity: 0.82;
+      }
+
+      #slash-retry-orb[data-armed='false'] .slash-mode-orb {
+        opacity: 0.58;
+        border-color: rgba(255, 206, 112, 0.55);
       }
 
       #menu-choices {
@@ -715,7 +750,19 @@
       </div>
     </div>
     <div id="slash-retry-orb" hidden aria-hidden="true">
-      <span id="slash-retry-label">SLASH HERE WITH FINGER TO PLAY AGAIN</span>
+      <span id="slash-retry-label">SLASH AN ORB WITH FINGER TO PLAY</span>
+      <div class="slash-mode-orb" data-orb-mode="classic" style="left: 24%">
+        <span>SLASH · CLASSIC</span>
+        <span class="slash-mode-orb-sub">ENDLESS · 3 STRIKES</span>
+      </div>
+      <div class="slash-mode-orb" data-orb-mode="arcade" data-selected="true" style="left: 50%">
+        <span>SLASH · ARCADE</span>
+        <span class="slash-mode-orb-sub">60S BLITZ · POWERUPS</span>
+      </div>
+      <div class="slash-mode-orb" data-orb-mode="zen" style="left: 76%">
+        <span>SLASH · ZEN</span>
+        <span class="slash-mode-orb-sub">90S RELAX · NO BOMBS</span>
+      </div>
     </div>
     <button
       id="audio-mute-toggle"
