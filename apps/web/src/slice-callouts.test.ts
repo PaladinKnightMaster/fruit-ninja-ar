@@ -151,5 +151,14 @@ describe('slice callout tracker', () => {
 
     const afterFrenzy = tracker.advance([sliceEvent('frenzy-4', 0.6, 0.4, 300)], 300);
     expect(afterFrenzy.callouts.some((c) => c.label === 'FRENZY! BURST')).toBe(true);
+
+    const bossIntro = tracker.noteBossAppear(320);
+    expect(bossIntro.callouts.some((c) => c.label === 'BOSS POMEGRANATE! SLASH ×5!')).toBe(true);
+
+    const afterBossStage2 = tracker.advance([sliceEvent('boss-stage-2-8', 0.5, 0.4, 360)], 360);
+    expect(afterBossStage2.callouts.some((c) => c.label === 'BOSS 2/5!')).toBe(true);
+
+    const afterBossFinisher = tracker.advance([sliceEvent('boss-stage-5-9', 0.5, 0.4, 420)], 420);
+    expect(afterBossFinisher.callouts.some((c) => c.label === 'BOSS FINISHER! +8')).toBe(true);
   });
 });

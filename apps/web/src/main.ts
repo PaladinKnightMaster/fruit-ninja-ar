@@ -729,6 +729,8 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         autoEndEnabled: !(debug?.soakMode() ?? false),
         freezeActive: specialEffects.freezeActive,
         frenzyActive: specialEffects.frenzyActive,
+        bossActive: specialEffects.bossActive,
+        bossHits: specialEffects.bossHits,
         bombHit: bombHitThisFrame,
       });
       let callouts = calloutTracker.advance(
@@ -736,6 +738,18 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         frameNowMs,
         allFruits,
       );
+      if (
+        rulesState.timerEnabled &&
+        rulesState.timerActive &&
+        rulesState.remainingMs > 0 &&
+        rulesState.remainingMs <= 6_500
+      ) {
+        const spawnedBoss = session.triggerBossFinale();
+        if (spawnedBoss !== null) {
+          callouts = calloutTracker.noteBossAppear(frameNowMs);
+          activeScene.playComboFanfare(5);
+        }
+      }
       if (callouts.comboBonusAwarded > 0) {
         activeScene.playComboFanfare(callouts.currentStreak);
       }

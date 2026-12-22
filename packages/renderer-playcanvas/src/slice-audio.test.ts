@@ -60,6 +60,12 @@ describe('sliceSoundProfile', () => {
     const step3 = sliceSoundProfile('d', 0.002, 3);
     expect(step1.chimeHz).toBeGreaterThan(step0.chimeHz);
     expect(step3.chimeHz).toBeGreaterThan(step1.chimeHz);
+
+    const bossStage1 = sliceSoundProfile('boss-stage-1-1', 0.003, 0);
+    const bossStage5 = sliceSoundProfile('boss-stage-5-5', 0.003, 0);
+    expect(bossStage1.kind).toBe(8);
+    expect(bossStage5.chimeHz).toBeGreaterThan(bossStage1.chimeHz);
+    expect(bossStage5.durationSeconds).toBeGreaterThan(bossStage1.durationSeconds);
   });
 });
 

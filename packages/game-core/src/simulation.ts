@@ -17,14 +17,21 @@ import { integrateFruitMotion } from './kinematics';
 import {
   assignWaveSpecialTypes,
   bombSliceScorePenalty,
+  bossFinisherBonusPoints,
+  bossMaxStageHits,
+  bossRehitGraceMs,
+  buildBossPomegranateLaunchSpec,
+  buildBossReboundSpec,
   buildFrenzyBurstSpecs,
   freezeRealDurationMs,
   freezeTimeScale,
   frenzyRealDurationMs,
   frenzySpawnIntervalScale,
   isBombType,
+  isBossType,
   isFreezeType,
   isFrenzyType,
+  parseBossStageFromId,
 } from './special-targets';
 import type { SpecialEffectState } from './special-targets';
 import { copyVec, isFiniteVec } from './vec';
@@ -80,6 +87,8 @@ export interface SpawnFruitSpec {
 export interface GameSimulation {
   update(pointer: PointerState | null): readonly GameEvent[];
   spawnFruit(spec: SpawnFruitSpec): FruitState;
+  /** Launches the Final-Second Boss Pomegranate once per round. Returns null if already triggered. */
+  triggerBossFinale(): FruitState | null;
   fruits(): readonly FruitState[];
   score(): number;
   /** Snapshot of local diagnostics. Mutating it does not change the simulation. */
@@ -98,6 +107,7 @@ export interface GameSimulation {
 interface LiveFruit {
   state: FruitState;
   phaseEnteredAtMs: number;
+  promoteAfterMs: number;
   apex: SpawnApexRecord;
   /** False once this spawn's apex has gone above center. The move happens once. */
   apexAtOrBelowCenter: boolean;
@@ -140,6 +150,9 @@ class Simulation implements GameSimulation {
   #apexesAtOrBelowCenter = 0;
   #freezeRemainingMs = 0;
   #frenzyRemainingMs = 0;
+  #bossFinaleTriggered = false;
+  #bossHits = 0;
+  #bossDefeated = false;
 
   constructor(deps: SimulationDeps) {
     const startMs = deps.clock.nowMs();
@@ -197,6 +210,20 @@ class Simulation implements GameSimulation {
     return this.#addFruit(id, spec);
   }
 
+  triggerBossFinale(): FruitState | null {
+    if (this.#bossFinaleTriggered) {
+      return null;
+    }
+    this.#bossFinaleTriggered = true;
+    const launch = buildBossPomegranateLaunchSpec(
+      this.#simulation.fruit,
+      this.#simulation.gravity,
+      this.#simulation.fixedStepMs,
+    );
+    const id = `boss-stage-1-${this.#nextId}`;
+    return this.#addFruit(id, launch);
+  }
+
   fruits(): readonly FruitState[] {
     return this.#fruits.map((fruit) => copyFruit(fruit.state));
   }
@@ -224,12 +251,21 @@ class Simulation implements GameSimulation {
   specialEffectState(): SpecialEffectState {
     const freezeActive = this.#freezeRemainingMs > 0;
     const frenzyActive = this.#frenzyRemainingMs > 0;
+    const bossActive = this.#fruits.some(
+      (item) =>
+        isBossType(item.state.type) &&
+        (item.state.lifecycle === 'spawned' || item.state.lifecycle === 'active'),
+    );
     return {
       freezeRemainingMs: this.#freezeRemainingMs,
       frenzyRemainingMs: this.#frenzyRemainingMs,
       freezeActive,
       frenzyActive,
       timeScale: freezeActive ? freezeTimeScale : 1,
+      bossActive,
+      bossHits: this.#bossHits,
+      bossMaxHits: bossMaxStageHits,
+      bossDefeated: this.#bossDefeated,
     };
   }
 
@@ -247,7 +283,12 @@ class Simulation implements GameSimulation {
     this.#promote(this.#simulatedMs);
     for (const fruit of this.#fruits) {
       const lifecycle = fruit.state.lifecycle;
-      if (lifecycle === 'active' || lifecycle === 'sliced' || lifecycle === 'missed') {
+      if (
+        lifecycle === 'active' ||
+        lifecycle === 'sliced' ||
+        lifecycle === 'missed' ||
+        (lifecycle === 'spawned' && isBossType(fruit.state.type))
+      ) {
         integrateFruitMotion(fruit.state, motionStepMs, this.#simulation.gravity);
         this.#noteApex(fruit);
       }
@@ -272,7 +313,7 @@ class Simulation implements GameSimulation {
 
   #promote(nowMs: number): void {
     for (const fruit of this.#fruits) {
-      if (fruit.state.lifecycle === 'spawned') {
+      if (fruit.state.lifecycle === 'spawned' && nowMs >= fruit.promoteAfterMs) {
         fruit.state.lifecycle = 'active';
         fruit.phaseEnteredAtMs = nowMs;
       }
@@ -367,6 +408,7 @@ class Simulation implements GameSimulation {
 
     const events: GameEvent[] = [];
     let frenzyTriggered = false;
+    const pendingBossRebounds: { position: { x: number; y: number }; nextStage: number }[] = [];
     for (const fruit of this.#fruits) {
       const lifecycle = fruit.state.lifecycle;
       if (lifecycle !== 'active' && lifecycle !== 'sliced') {
@@ -393,6 +435,19 @@ class Simulation implements GameSimulation {
         } else if (isFrenzyType(fruit.state.type)) {
           this.#frenzyRemainingMs = frenzyRealDurationMs;
           frenzyTriggered = true;
+        } else if (isBossType(fruit.state.type)) {
+          this.#bossHits += 1;
+          const currentStage = parseBossStageFromId(fruit.state.id);
+          if (currentStage < bossMaxStageHits) {
+            pendingBossRebounds.push({
+              position: copyVec(fruit.state.position),
+              nextStage: currentStage + 1,
+            });
+          } else {
+            this.#bossDefeated = true;
+            this.#score += bossFinisherBonusPoints;
+            frenzyTriggered = true;
+          }
         }
       }
 
@@ -406,6 +461,17 @@ class Simulation implements GameSimulation {
           slashSpeed: pointer.speed,
         },
       });
+    }
+
+    for (const rebound of pendingBossRebounds) {
+      const spec = buildBossReboundSpec(
+        rebound.position,
+        rebound.nextStage,
+        this.#simulation.gravity,
+      );
+      const id = `boss-stage-${rebound.nextStage}-${this.#nextId}`;
+      this.#addFruit(id, spec, this.#simulatedMs + bossRehitGraceMs);
+      events.push(...this.#pending.splice(0, this.#pending.length));
     }
 
     if (frenzyTriggered) {
@@ -442,8 +508,8 @@ class Simulation implements GameSimulation {
       if (fruit.state.position.y > this.#simulation.missBelowY) {
         fruit.state.lifecycle = 'missed';
         fruit.phaseEnteredAtMs = this.#simulatedMs;
-        // Letting a bomb fall safely off-screen is intended play and never emits `fruit-missed`.
-        if (!isBombType(fruit.state.type)) {
+        // Letting a bomb or bonus Boss Pomegranate fall off-screen never emits `fruit-missed`.
+        if (!isBombType(fruit.state.type) && !isBossType(fruit.state.type)) {
           this.#counters.fruitsMissed += 1;
           events.push({ type: 'fruit-missed', fruitId: fruit.state.id });
         }
@@ -467,7 +533,7 @@ class Simulation implements GameSimulation {
     this.#fruits = keep;
   }
 
-  #addFruit(id: string, spec: SpawnFruitSpec): FruitState {
+  #addFruit(id: string, spec: SpawnFruitSpec, promoteAfterMs = this.#simulatedMs): FruitState {
     if (id.length === 0) {
       throw new Error('Fruit id must not be empty');
     }
@@ -509,7 +575,13 @@ class Simulation implements GameSimulation {
     if (this.#spawnApexes.length > spawnApexSampleCap) {
       this.#spawnApexes.shift();
     }
-    this.#fruits.push({ state, phaseEnteredAtMs: this.#simulatedMs, apex, apexAtOrBelowCenter });
+    this.#fruits.push({
+      state,
+      phaseEnteredAtMs: this.#simulatedMs,
+      promoteAfterMs,
+      apex,
+      apexAtOrBelowCenter,
+    });
     this.#pending.push({ type: 'fruit-spawned', fruitId: id });
     return copyFruit(state);
   }

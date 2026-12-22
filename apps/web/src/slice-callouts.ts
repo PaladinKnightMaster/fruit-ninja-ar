@@ -69,6 +69,7 @@ export interface SliceCalloutTracker {
   ): SliceCalloutSnapshot;
   noteStrike(nowMs: number, strikeNumber: number, maxStrikes: number): SliceCalloutSnapshot;
   noteBlitz(nowMs: number): SliceCalloutSnapshot;
+  noteBossAppear(nowMs: number): SliceCalloutSnapshot;
   reset(): void;
   snapshot(): SliceCalloutSnapshot;
 }
@@ -180,6 +181,14 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
           fruitType === 'frenzy' ||
           event.payload.fruitId.startsWith('frenzy-') ||
           event.payload.fruitId === 'frenzy';
+        const isBoss =
+          fruitType === 'boss' ||
+          event.payload.fruitId.startsWith('boss-') ||
+          event.payload.fruitId === 'boss';
+        const bossStageMatch = /^boss-stage-(\d+)-/.exec(event.payload.fruitId);
+        const bossStage = bossStageMatch?.[1]
+          ? Math.max(1, Math.min(5, Number.parseInt(bossStageMatch[1], 10)))
+          : 1;
 
         if (isBomb) {
           currentStreak = 0;
@@ -210,6 +219,7 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
         const isCritical =
           !isFreeze &&
           !isFrenzy &&
+          !isBoss &&
           matchedFruit !== undefined &&
           isCriticalCenterCut(
             event.payload.hitPoint,
@@ -217,27 +227,35 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
             matchedFruit.colliderRadius,
           );
 
-        if (isCritical) {
+        if (isBoss) {
+          const bossBonus = bossStage >= 5 ? 3 : 1;
+          comboBonusScore += bossBonus;
+          comboBonusAwarded += bossBonus;
+        } else if (isCritical) {
           criticalCount += 1;
           comboBonusScore += 1;
           comboBonusAwarded += 1;
         }
 
-        const sliceLabel = isFreeze
-          ? 'FREEZE! SLOW-MO'
-          : isFrenzy
-            ? 'FRENZY! BURST'
-            : isCritical
-              ? 'CRITICAL +2!'
-              : '+1';
+        const sliceLabel = isBoss
+          ? bossStage >= 5
+            ? 'BOSS FINISHER! +8'
+            : `BOSS ${bossStage}/5!`
+          : isFreeze
+            ? 'FREEZE! SLOW-MO'
+            : isFrenzy
+              ? 'FRENZY! BURST'
+              : isCritical
+                ? 'CRITICAL +2!'
+                : '+1';
 
         pushCallout({
-          kind: isFreeze || isFrenzy || isCritical ? 'combo' : 'slice',
+          kind: isBoss || isFreeze || isFrenzy || isCritical ? 'combo' : 'slice',
           label: sliceLabel,
           x,
           y,
           bornAtMs: safeNowMs,
-          comboSize: isFreeze || isFrenzy ? 3 : isCritical ? 2 : 1,
+          comboSize: isBoss ? 4 : isFreeze || isFrenzy ? 3 : isCritical ? 2 : 1,
           streakId,
         });
 
@@ -308,6 +326,22 @@ export function createSliceCalloutTracker(): SliceCalloutTracker {
         y: 0.24,
         bornAtMs: safeNowMs,
         comboSize: 3,
+        streakId: 0,
+      });
+      return buildSnapshot(safeNowMs);
+    },
+
+    noteBossAppear(nowMs: number): SliceCalloutSnapshot {
+      const safeNowMs = Number.isFinite(nowMs) ? nowMs : lastNowMs;
+      lastNowMs = safeNowMs;
+      comboBonusAwarded = 0;
+      pushCallout({
+        kind: 'combo',
+        label: 'BOSS POMEGRANATE! SLASH ×5!',
+        x: 0.5,
+        y: 0.28,
+        bornAtMs: safeNowMs,
+        comboSize: 4,
         streakId: 0,
       });
       return buildSnapshot(safeNowMs);

@@ -29,6 +29,8 @@ export interface PlayableSession {
   score(): number;
   /** Place a known target. Turn `simulation.autoSpawn` off when positions must be exact. */
   spawnFruit(spec: SpawnFruitSpec): FruitState;
+  /** Launches the Final-Second Boss Pomegranate once per round. Returns null if already triggered. */
+  triggerBossFinale(): FruitState | null;
   debugCounters(): GameDebugCounters;
   /**
    * The last `spawnApexSampleCap` apex rows, oldest retained first. +y is down.
@@ -79,6 +81,9 @@ export function createPlayableSession(deps: PlayableSessionDeps): PlayableSessio
     },
     spawnFruit(spec: SpawnFruitSpec): FruitState {
       return simulation.spawnFruit(spec);
+    },
+    triggerBossFinale(): FruitState | null {
+      return simulation.triggerBossFinale();
     },
     debugCounters(): GameDebugCounters {
       return simulation.debugCounters();

@@ -5,9 +5,22 @@ import { solveLaunchVelocityForApex } from './wave-motion';
 export const BOMB_TARGET_TYPE = 'bomb' as const;
 export const FREEZE_TARGET_TYPE = 'freeze' as const;
 export const FRENZY_TARGET_TYPE = 'frenzy' as const;
+export const BOSS_TARGET_TYPE = 'boss' as const;
 
 /** Score penalty applied when a `bomb` hazard is sliced (clamped at 0 total score). */
 export const bombSliceScorePenalty = 5;
+
+/** Total rapid slashes required to burst the Final-Second Boss Pomegranate. */
+export const bossMaxStageHits = 5;
+
+/** Extra bonus points awarded by simulation when the final (5th) Boss Pomegranate stage bursts. */
+export const bossFinisherBonusPoints = 5;
+
+/** Larger collider radius for the giant Boss Pomegranate target. */
+export const bossColliderRadius = 0.115;
+
+/** Brief rebound grace (`64ms` = 4 fixed steps) before the next Boss Pomegranate stage can be sliced. */
+export const bossRehitGraceMs = 64;
 
 /** Simulated duration of the Freeze slow-motion power-up (`4.5s` real clock time at `0.45x` step). */
 export const freezeRealDurationMs = 4_500;
@@ -27,6 +40,10 @@ export interface SpecialEffectState {
   readonly freezeActive: boolean;
   readonly frenzyActive: boolean;
   readonly timeScale: number;
+  readonly bossActive: boolean;
+  readonly bossHits: number;
+  readonly bossMaxHits: number;
+  readonly bossDefeated: boolean;
 }
 
 export function isBombType(type: string | undefined): boolean {
@@ -41,8 +58,33 @@ export function isFrenzyType(type: string | undefined): boolean {
   return type === FRENZY_TARGET_TYPE;
 }
 
+export function isBossType(type: string | undefined): boolean {
+  return type === BOSS_TARGET_TYPE;
+}
+
 export function isSpecialFruitType(type: string | undefined): boolean {
-  return type === BOMB_TARGET_TYPE || type === FREEZE_TARGET_TYPE || type === FRENZY_TARGET_TYPE;
+  return (
+    type === BOMB_TARGET_TYPE ||
+    type === FREEZE_TARGET_TYPE ||
+    type === FRENZY_TARGET_TYPE ||
+    type === BOSS_TARGET_TYPE
+  );
+}
+
+/**
+ * Parses the 1-based stage index (`1..bossMaxStageHits`) from a Boss Pomegranate
+ * fruit id (`boss-stage-1-12` -> `1`), defaulting to `1` for custom `boss-*` ids.
+ */
+export function parseBossStageFromId(fruitId: string): number {
+  const match = /^boss-stage-(\d+)-/.exec(fruitId);
+  if (!match?.[1]) {
+    return 1;
+  }
+  const parsed = Number.parseInt(match[1], 10);
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    return 1;
+  }
+  return Math.min(bossMaxStageHits, parsed);
 }
 
 /**
@@ -117,4 +159,66 @@ export function buildFrenzyBurstSpecs(
       angularVelocity: spinSign * maxSpin * 0.72,
     };
   });
+}
+
+/**
+ * Initial center-stage launch spec for the Final-Second Boss Pomegranate.
+ */
+export function buildBossPomegranateLaunchSpec(
+  motion: FruitMotionConfig,
+  gravity: number,
+  fixedStepMs: number,
+): {
+  type: typeof BOSS_TARGET_TYPE;
+  position: { x: number; y: number };
+  velocity: { x: number; y: number };
+  angularVelocity: number;
+  colliderRadius: number;
+} {
+  const start = { x: 0.5, y: motion.spawnY };
+  const apex = { x: 0.5, y: 0.34 };
+  const velocity =
+    gravity > 0
+      ? solveLaunchVelocityForApex(start, apex, gravity, fixedStepMs)
+      : { x: 0, y: 0 };
+  return {
+    type: BOSS_TARGET_TYPE,
+    position: start,
+    velocity,
+    angularVelocity: 0.0022,
+    colliderRadius: bossColliderRadius,
+  };
+}
+
+/**
+ * Rebound spec for Stage `nextStage` (`2..bossMaxStageHits`) when a Boss Pomegranate
+ * is sliced: keeps the boss hovering near center-screen for rapid multi-slice follow-ups.
+ */
+export function buildBossReboundSpec(
+  currentPosition: { x: number; y: number },
+  nextStage: number,
+  gravity: number,
+): {
+  type: typeof BOSS_TARGET_TYPE;
+  position: { x: number; y: number };
+  velocity: { x: number; y: number };
+  angularVelocity: number;
+  colliderRadius: number;
+} {
+  const clampedX = Math.max(0.22, Math.min(0.78, currentPosition.x));
+  const clampedY = Math.max(0.24, Math.min(0.76, currentPosition.y));
+  const spinSign = nextStage % 2 === 0 ? -1 : 1;
+  return {
+    type: BOSS_TARGET_TYPE,
+    position: { x: clampedX, y: clampedY },
+    velocity:
+      gravity > 0
+        ? {
+            x: (0.5 - clampedX) * 0.00045,
+            y: -0.00058,
+          }
+        : { x: 0, y: 0 },
+    angularVelocity: spinSign * (0.0025 + nextStage * 0.0005),
+    colliderRadius: bossColliderRadius,
+  };
 }

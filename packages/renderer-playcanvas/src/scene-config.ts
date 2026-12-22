@@ -421,7 +421,7 @@ export function bladePaletteForStreak(
   };
 }
 
-/** Per-fruit juice droplet colors matching apple, citrus, watermelon, mango, plum, bomb, freeze, and frenzy. */
+/** Per-fruit juice droplet colors matching apple, citrus, watermelon, mango, plum, bomb, freeze, frenzy, and boss pomegranate. */
 export const fruitJuiceColors = [
   { r: 0.96, g: 0.36, b: 0.3 },
   { r: 1, g: 0.62, b: 0.14 },
@@ -431,6 +431,7 @@ export const fruitJuiceColors = [
   { r: 1, g: 0.42, b: 0.12 },
   { r: 0.45, g: 0.92, b: 1 },
   { r: 1, g: 0.84, b: 0.24 },
+  { r: 0.96, g: 0.14, b: 0.42 },
 ] as const;
 
 /** Skin colors for the authored whole fruit and the outside of each half. */
@@ -443,6 +444,7 @@ export const fruitSkinColors = [
   { r: 0.22, g: 0.22, b: 0.26 },
   { r: 0.42, g: 0.88, b: 1 },
   { r: 1, g: 0.76, b: 0.2 },
+  { r: 0.76, g: 0.08, b: 0.26 },
 ] as const;
 
 /** Interior colors for the authored cut. Not produced by mesh cutting. */
@@ -455,4 +457,5 @@ export const fruitFleshColors = [
   { r: 1, g: 0.48, b: 0.16 },
   { r: 0.76, g: 0.96, b: 1 },
   { r: 1, g: 0.88, b: 0.42 },
+  { r: 0.98, g: 0.22, b: 0.44 },
 ] as const;

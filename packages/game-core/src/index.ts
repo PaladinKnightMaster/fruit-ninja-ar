@@ -16,15 +16,22 @@ export { createPlayableSession } from './session';
 export type { PlayableSession, PlayableSessionDeps } from './session';
 export {
   BOMB_TARGET_TYPE,
+  BOSS_TARGET_TYPE,
   FREEZE_TARGET_TYPE,
   FRENZY_TARGET_TYPE,
   bombSliceScorePenalty,
+  bossColliderRadius,
+  bossFinisherBonusPoints,
+  bossMaxStageHits,
+  bossRehitGraceMs,
   freezeRealDurationMs,
   freezeTimeScale,
   frenzyRealDurationMs,
   isBombType,
+  isBossType,
   isFreezeType,
   isFrenzyType,
   isSpecialFruitType,
+  parseBossStageFromId,
 } from './special-targets';
 export type { SpecialEffectState } from './special-targets';
