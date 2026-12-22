@@ -1,0 +1,19 @@
+{
+  "name": "Camera Slice — Webcam Fingertip & Cursor Dojo",
+  "short_name": "Camera Slice",
+  "description": "Slice flying 3D fruit in the browser with your webcam index fingertip, mouse, or touch.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#14171c",
+  "theme_color": "#14171c",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
