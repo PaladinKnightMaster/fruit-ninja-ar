@@ -61,5 +61,20 @@ describe('shell flow', () => {
     expect(html).not.toContain('id="start-play"');
     expect(html).not.toContain('id="debug-toggle"');
     expect(html).not.toContain('id="camera-preview-toggle"');
+    expect(html).toContain('rel="manifest" href="./manifest.webmanifest"');
+    expect(html).toContain('rel="icon" type="image/svg+xml" href="./icon.svg"');
+
+    const manifestRaw = readFileSync(
+      fileURLToPath(new URL('../public/manifest.webmanifest', import.meta.url)),
+      'utf8',
+    );
+    const manifest = JSON.parse(manifestRaw) as {
+      short_name?: string;
+      display?: string;
+      start_url?: string;
+    };
+    expect(manifest.short_name).toBe('Camera Slice');
+    expect(manifest.display).toBe('standalone');
+    expect(manifest.start_url).toBe('./');
   });
 });

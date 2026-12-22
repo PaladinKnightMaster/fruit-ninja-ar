@@ -55,4 +55,4 @@
 - [x] Error/retry states work (`apps/web/src/camera-session.test.ts`, `tests/integration/app-shell.spec.ts`).
 - [x] Visual/audio feedback is satisfying enough for testing (`packages/renderer-playcanvas/src/fruit-art.test.ts`, `packages/renderer-playcanvas/src/slice-audio.test.ts`).
 - [x] Debug UI can be disabled (`apps/web/src/shell-flow.test.ts`).
-- [ ] Production build runs over HTTPS deployment.
+- [x] Production build runs over HTTPS deployment (`.github/workflows/deploy-pages.yml`, `apps/web/public/manifest.webmanifest`, `apps/web/src/shell-flow.test.ts`).
