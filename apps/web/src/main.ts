@@ -202,6 +202,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     const resultsMenuBtn = document.querySelector<HTMLButtonElement>('#results-menu-btn');
     const slashRetryOrb = document.querySelector<HTMLElement>('#slash-retry-orb');
     const slashRetryLabel = document.querySelector<HTMLElement>('#slash-retry-label');
+    const slashModeOrbs = Array.from(document.querySelectorAll<HTMLElement>('.slash-mode-orb'));
 
     function syncModeSelectorUi(): void {
       for (const candidate of modePills) {
@@ -209,6 +210,13 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
           'aria-pressed',
           candidate.dataset['mode'] === selectedGameMode ? 'true' : 'false',
         );
+      }
+      for (const orb of slashModeOrbs) {
+        if (orb.dataset['orbMode'] === selectedGameMode) {
+          orb.dataset['selected'] = 'true';
+        } else {
+          delete orb.dataset['selected'];
+        }
       }
       if (modeDescription) {
         modeDescription.textContent = gameModes[selectedGameMode].subtitle;
@@ -398,6 +406,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       if (slashRetryOrb) {
         slashRetryOrb.hidden = true;
       }
+      delete nodes.menu.dataset['cameraHandsfree'];
       delete nodes.results.dataset['cameraHandsfree'];
       const modeDescriptor = gameModes[selectedGameMode];
       roundSeed += 1;
@@ -517,15 +526,10 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
 
     function showMenu(): void {
       phase = 'menu';
-      slashRetryGate.close();
-      if (slashRetryOrb) {
-        slashRetryOrb.hidden = true;
-      }
       delete nodes.results.dataset['cameraHandsfree'];
       calloutTracker.reset();
       calloutLayer.clear();
       roundStatusHud.setVisible(false);
-      handRadar.setVisible(false);
       nodes.results.hidden = true;
       nodes.menu.hidden = false;
       nodes.finishRound.hidden = true;
@@ -534,12 +538,29 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       nodes.startMouse.disabled = false;
       nodes.startCamera.disabled = false;
       nodes.startCamera.textContent = cameraChoiceLabel;
+
+      const isCameraHandsfree = selection.useCamera && camera !== null;
+      if (isCameraHandsfree) {
+        nodes.menu.dataset['cameraHandsfree'] = 'true';
+        slashRetryGate.open(browserClock.nowMs(), true);
+        if (slashRetryOrb) {
+          slashRetryOrb.hidden = false;
+          slashRetryOrb.dataset['armed'] = 'false';
+        }
+      } else {
+        delete nodes.menu.dataset['cameraHandsfree'];
+        slashRetryGate.close();
+        if (slashRetryOrb) {
+          slashRetryOrb.hidden = true;
+        }
+        handRadar.setVisible(false);
+      }
     }
 
     activeScene.start(() => {
       // Draw from the latest pointer. This callback does not wait on the vision worker.
       const frameNowMs = browserClock.nowMs();
-      if (phase === 'results' && selection.useCamera && camera !== null) {
+      if ((phase === 'results' || phase === 'menu') && selection.useCamera && camera !== null) {
         const cameraPointer = camera.getLatest();
         const retryStep = slashRetryGate.step(cameraPointer, frameNowMs);
         if (slashRetryOrb && slashRetryLabel) {
@@ -564,6 +585,11 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
           camera.videoElement(),
         );
         if (retryStep.triggered) {
+          if (retryStep.triggeredMode) {
+            selectedGameMode = retryStep.triggeredMode;
+            saveGameMode(selectedGameMode);
+            syncModeSelectorUi();
+          }
           beginRound('camera');
         }
         return {

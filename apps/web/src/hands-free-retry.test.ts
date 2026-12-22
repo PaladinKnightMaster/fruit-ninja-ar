@@ -56,8 +56,27 @@ describe('game modes, dojo ranks, and hands-free slash retry', () => {
     expect(miss.armed).toBe(true);
     expect(miss.triggered).toBe(false);
 
-    // Armed and continuous active slash sweeps through orb center (0.5, 0.72)
-    const hit = gate.step(makeSlash(0.25, 0.72, 0.75, 0.72, true), 1000 + slashRetryCooldownMs + 50);
+    // Armed and continuous active slash sweeps through center orb (0.5, 0.72) -> 'arcade'
+    const hit = gate.step(makeSlash(0.35, 0.72, 0.65, 0.72, true), 1000 + slashRetryCooldownMs + 50);
     expect(hit.triggered).toBe(true);
+    expect(hit.triggeredMode).toBe('arcade');
+
+    // Slashing left orb (0.24, 0.72) selects 'classic'
+    gate.open(2000, true);
+    const hitClassic = gate.step(
+      makeSlash(0.12, 0.72, 0.34, 0.72, true),
+      2000 + slashRetryCooldownMs + 40,
+    );
+    expect(hitClassic.triggered).toBe(true);
+    expect(hitClassic.triggeredMode).toBe('classic');
+
+    // Slashing right orb (0.76, 0.72) selects 'zen'
+    gate.open(3000, true);
+    const hitZen = gate.step(
+      makeSlash(0.66, 0.72, 0.88, 0.72, true),
+      3000 + slashRetryCooldownMs + 40,
+    );
+    expect(hitZen.triggered).toBe(true);
+    expect(hitZen.triggeredMode).toBe('zen');
   });
 });
