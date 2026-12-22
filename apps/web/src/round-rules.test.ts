@@ -7,7 +7,13 @@ import {
   defaultStrikeCooldownMs,
   formatRoundClock,
   readBestScore,
+  readSavedAudioMuted,
+  readSavedComfortPreset,
+  readSavedGameMode,
   recordBestScore,
+  saveAudioMuted,
+  saveComfortPreset,
+  saveGameMode,
 } from './round-rules';
 
 function missedEvent(fruitId: string): GameEvent {
@@ -127,6 +133,28 @@ describe('round rules tracker', () => {
     expect(recordBestScore(5, storage)).toEqual({ bestScore: 8, isNewBest: false });
     expect(recordBestScore(14, storage)).toEqual({ bestScore: 14, isNewBest: true });
     expect(readBestScore(storage)).toBe(14);
+
+    // Classic and Zen modes track independent personal bests.
+    expect(readBestScore(storage, 'classic')).toBe(0);
+    expect(recordBestScore(22, storage, 'classic')).toEqual({ bestScore: 22, isNewBest: true });
+    expect(readBestScore(storage, 'zen')).toBe(0);
+    expect(recordBestScore(45, storage, 'zen')).toEqual({ bestScore: 45, isNewBest: true });
+    expect(readBestScore(storage, 'arcade')).toBe(14);
+    expect(readBestScore(storage, 'classic')).toBe(22);
+    expect(readBestScore(storage, 'zen')).toBe(45);
+
+    // Game mode, comfort preset, and audio mute preferences persist cleanly.
+    expect(readSavedGameMode(storage)).toBe('arcade');
+    saveGameMode('zen', storage);
+    expect(readSavedGameMode(storage)).toBe('zen');
+
+    expect(readSavedComfortPreset(storage)).toBe('auto');
+    saveComfortPreset('wrist', storage);
+    expect(readSavedComfortPreset(storage)).toBe('wrist');
+
+    expect(readSavedAudioMuted(storage)).toBe(false);
+    saveAudioMuted(true, storage);
+    expect(readSavedAudioMuted(storage)).toBe(true);
   });
 
   it('pauses the 60s countdown while freezeActive is true and adds a strike on bombHit', () => {

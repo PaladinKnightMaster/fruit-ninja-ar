@@ -6,6 +6,7 @@ import {
   cameraOnLabel,
   markCameraLive,
   releaseCameraToMouse,
+  selectCursorOrTouchPointer,
   selectPointer,
   startCameraLabel,
 } from './camera-session';
@@ -111,6 +112,16 @@ describe('camera session recovery', () => {
 
     await expect(camera.start()).rejects.toMatchObject({ code: 'permission-denied' });
     expect(calls).toBe(2);
+  });
+
+  it('prefers an actively tracked or fresher touch sample when useCamera is false', () => {
+    const mouseLost = { id: 'mouse', trackingState: 'lost', sourceTimestampMs: 200 };
+    const touchTracked = { id: 'touch', trackingState: 'tracked', sourceTimestampMs: 150 };
+    expect(selectCursorOrTouchPointer(mouseLost, touchTracked)).toBe(touchTracked);
+    expect(selectPointer(false, { id: 'cam', trackingState: 'tracked', sourceTimestampMs: 300 }, mouseLost, touchTracked)).toBe(touchTracked);
+
+    const mouseTrackedNewer = { id: 'mouse2', trackingState: 'tracked', sourceTimestampMs: 250 };
+    expect(selectCursorOrTouchPointer(mouseTrackedNewer, touchTracked)).toBe(mouseTrackedNewer);
   });
 });
 

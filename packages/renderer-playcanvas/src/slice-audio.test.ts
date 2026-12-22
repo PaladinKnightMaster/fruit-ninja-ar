@@ -268,6 +268,17 @@ describe('createSliceAudio', () => {
     audio.playCountdownTick(5);
     audio.playRoundEnd('time-up', true);
     expect(startedFrequencies.length).toBeGreaterThanOrEqual(6);
+
+    // Muting silences all subsequent audio cues until unmuted.
+    const countBeforeMute = startedFrequencies.length;
+    audio.setMuted(true);
+    expect(audio.muted()).toBe(true);
+    audio.playRoundStart();
+    audio.playEvents([slicedEvent('d', 0.003)]);
+    expect(startedFrequencies).toHaveLength(countBeforeMute);
+
+    audio.setMuted(false);
+    expect(audio.muted()).toBe(false);
     audio.dispose();
   });
 });

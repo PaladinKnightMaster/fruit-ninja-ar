@@ -11,6 +11,7 @@ import type { CameraPointerProvider } from '@camera-slice/input-camera';
 import { liveAdaptiveFilterConfig } from '@camera-slice/input-core';
 import type { ComfortZoomPreset } from '@camera-slice/input-core';
 import { createMousePointerProvider, mouseTargetFromElement } from '@camera-slice/input-mouse';
+import { createTouchPointerProvider, touchTargetFromElement } from '@camera-slice/input-touch';
 import { createFreshPointerGate, createMinimalMouseScene } from '@camera-slice/renderer-playcanvas';
 import type { FreshPointerGate, MinimalMouseScene, SceneFrame } from '@camera-slice/renderer-playcanvas';
 import { VisionAdapterError, createIndexTipWorkerClient, visionErrorMessage } from '@camera-slice/vision-mediapipe';
@@ -41,7 +42,13 @@ import {
   createRoundRulesTracker,
   mountRoundStatusHud,
   readBestScore,
+  readSavedAudioMuted,
+  readSavedComfortPreset,
+  readSavedGameMode,
   recordBestScore,
+  saveAudioMuted,
+  saveComfortPreset,
+  saveGameMode,
 } from './round-rules';
 import { cameraChoiceLabel, mouseChoiceLabel, resultsSummary, roundAccuracyPercent } from './shell-flow';
 import type { RoundEndReason, ShellPhase } from './shell-flow';
@@ -137,6 +144,11 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     maxContinuousGapMs: defaultGameConfig.tracking.maxContinuousGapMs,
     minSpeed: defaultGameConfig.slash.minSpeed,
   });
+  const touchProvider = createTouchPointerProvider({
+    target: touchTargetFromElement(gameCanvas),
+    maxContinuousGapMs: defaultGameConfig.tracking.maxContinuousGapMs,
+    minSpeed: defaultGameConfig.slash.minSpeed,
+  });
 
   try {
     let session: PlayableSession | null = null;
@@ -160,21 +172,25 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         : undefined,
     );
     await provider.start();
+    await touchProvider.start();
     const activeScene = scene;
     const cameraControls = { button: nodes.startCamera, status: nodes.cameraStatus };
     const scoreboard = mountScoreboard();
     const roundRules = createRoundRulesTracker();
     const roundStatusHud = mountRoundStatusHud(document.body);
-    let bestScore = readBestScore();
+    let selectedGameMode: GameModeId = readSavedGameMode();
+    let currentComfortPreset: ComfortZoomPreset = readSavedComfortPreset();
+    let bestScore = readBestScore(undefined, selectedGameMode);
+    let audioMuted = readSavedAudioMuted();
+    activeScene.setAudioMuted(audioMuted);
     const calloutTracker = createSliceCalloutTracker();
     const calloutLayer = mountSliceCalloutLayer(document.body);
     let camera: CameraPointerProvider | null = null;
     let vision: IndexTipVision | null = null;
-    let selectedGameMode: GameModeId = 'arcade';
-    let currentComfortPreset: ComfortZoomPreset = 'auto';
     const slashRetryGate = createSlashRetryGate();
     const modeDescription = document.querySelector<HTMLElement>('#mode-description');
     const modePills = Array.from(document.querySelectorAll<HTMLButtonElement>('.mode-pill'));
+    const audioMuteToggle = document.querySelector<HTMLButtonElement>('#audio-mute-toggle');
     const resultsHeading = document.querySelector<HTMLElement>('#results-heading');
     const resultsNewBest = document.querySelector<HTMLElement>('#results-new-best');
     const resultsRankBadge = document.querySelector<HTMLElement>('#results-rank-badge');
@@ -187,6 +203,39 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     const slashRetryOrb = document.querySelector<HTMLElement>('#slash-retry-orb');
     const slashRetryLabel = document.querySelector<HTMLElement>('#slash-retry-label');
 
+    function syncModeSelectorUi(): void {
+      for (const candidate of modePills) {
+        candidate.setAttribute(
+          'aria-pressed',
+          candidate.dataset['mode'] === selectedGameMode ? 'true' : 'false',
+        );
+      }
+      if (modeDescription) {
+        modeDescription.textContent = gameModes[selectedGameMode].subtitle;
+      }
+    }
+    syncModeSelectorUi();
+
+    function syncAudioMuteUi(): void {
+      if (!audioMuteToggle) {
+        return;
+      }
+      audioMuteToggle.setAttribute('aria-pressed', audioMuted ? 'true' : 'false');
+      audioMuteToggle.textContent = audioMuted ? 'Muted [M]' : 'Sound: ON [M]';
+    }
+    syncAudioMuteUi();
+
+    function toggleAudioMute(): void {
+      audioMuted = !audioMuted;
+      activeScene.setAudioMuted(audioMuted);
+      saveAudioMuted(audioMuted);
+      syncAudioMuteUi();
+    }
+
+    audioMuteToggle?.addEventListener('click', () => {
+      toggleAudioMute();
+    });
+
     for (const pill of modePills) {
       pill.addEventListener('click', () => {
         const nextMode = pill.dataset['mode'];
@@ -194,15 +243,9 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
           return;
         }
         selectedGameMode = nextMode;
-        for (const candidate of modePills) {
-          candidate.setAttribute(
-            'aria-pressed',
-            candidate.dataset['mode'] === selectedGameMode ? 'true' : 'false',
-          );
-        }
-        if (modeDescription) {
-          modeDescription.textContent = gameModes[selectedGameMode].subtitle;
-        }
+        saveGameMode(selectedGameMode);
+        bestScore = readBestScore(undefined, selectedGameMode);
+        syncModeSelectorUi();
       });
     }
     let recenteredFlashUntilMs = 0;
@@ -219,6 +262,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     const handRadar = mountHandRadarHud(document.body, {
       onCyclePreset(): void {
         currentComfortPreset = nextComfortZoomPreset(currentComfortPreset);
+        saveComfortPreset(currentComfortPreset);
         camera?.setComfortPreset(currentComfortPreset);
       },
       onRecenter(): void {
@@ -227,11 +271,21 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     });
 
     window.addEventListener('keydown', (event) => {
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+        return;
+      }
+      if (event.key === 'm' || event.key === 'M') {
+        toggleAudioMute();
+        return;
+      }
       if (
         phase === 'playing' &&
         selection.useCamera &&
         camera !== null &&
-        !event.repeat &&
         (event.key === 'c' || event.key === 'C')
       ) {
         triggerComfortRecenter();
@@ -372,6 +426,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       });
       calloutTracker.reset();
       calloutLayer.clear();
+      bestScore = readBestScore(undefined, selectedGameMode);
       scoreboard.show(0, 0);
       scoreboard.setVisible(true);
       roundStatusHud.paint(roundRules.snapshot(), bestScore);
@@ -413,7 +468,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       }
       const calloutSnapshot = calloutTracker.snapshot();
       const rulesSnapshot = roundRules.snapshot();
-      const recordedBest = recordBestScore(shownScore);
+      const recordedBest = recordBestScore(shownScore, undefined, selectedGameMode);
       bestScore = recordedBest.bestScore;
       activeScene.playRoundEnd(endReason, recordedBest.isNewBest);
 
@@ -521,7 +576,12 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       if (phase !== 'playing' || !session) {
         return idleFrame(frameNowMs);
       }
-      const latest = selectPointer(selection.useCamera, camera?.getLatest() ?? null, provider.getLatest());
+      const latest = selectPointer(
+        selection.useCamera,
+        camera?.getLatest() ?? null,
+        provider.getLatest(),
+        touchProvider.getLatest(),
+      );
       const advanced = advancePlayableFrame(session, samples.push(latest), frameNowMs);
       const allFruits = session.fruits();
       const specialEffects = session.specialEffectState();
@@ -706,12 +766,14 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     window.addEventListener('pagehide', () => {
       activeScene.dispose();
       void provider.stop();
+      void touchProvider.stop();
       void camera?.stop();
       void vision?.stop();
     });
   } catch (error) {
     scene?.dispose();
     void provider.stop();
+    void touchProvider.stop();
     showStartError(error);
   }
 }
