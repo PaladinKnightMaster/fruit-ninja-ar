@@ -52,6 +52,7 @@ Generated baseline: 2026-09-24
 - [ADR-017: Derive Tracking Quality From Landmarks Instead of Handedness](03-adrs/017-derived-tracking-quality-signal.md)
 - [ADR-018: Show a Landmark Wireframe in the Debug Preview Instead of Camera Video](03-adrs/018-debug-preview-landmark-wireframe.md)
 - [ADR-019: Apparent Image-Space Hand Span Auto-Zoom and Opt-In Mirrored Player Framing PiP](03-adrs/019-apparent-span-autozoom-and-framing-pip.md)
+- [ADR-020: Opt-In Beta Dual-Blade Two-Hand Camera Mode](03-adrs/020-dual-blade-two-hand-camera-mode.md)
 
 ## 04-engineering
 

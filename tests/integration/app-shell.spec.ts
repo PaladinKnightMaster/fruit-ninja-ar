@@ -38,6 +38,12 @@ test.describe('Camera Slice app shell', () => {
     await expect(bambooPill).toHaveAttribute('aria-pressed', 'true');
     await expect(bladeDescription).toContainText('Jade Bamboo');
 
+    const dualBladeToggle = page.locator('#dual-blade-toggle');
+    await expect(dualBladeToggle).toHaveAttribute('aria-pressed', 'false');
+    await dualBladeToggle.click();
+    await expect(dualBladeToggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(dualBladeToggle).toContainText('BETA: ON');
+
     await startMouse.click();
 
     await expect(menu).toBeHidden();

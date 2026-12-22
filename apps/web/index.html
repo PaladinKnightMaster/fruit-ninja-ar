@@ -568,6 +568,27 @@
         color: #ffe082;
       }
 
+      #dual-blade-toggle {
+        margin-top: 8px;
+        width: 100%;
+        padding: 6px 10px;
+        color: #d9ecff;
+        background: rgba(56, 132, 186, 0.14);
+        border: 1px dashed rgba(112, 214, 255, 0.42);
+        border-radius: 8px;
+        font: 800 11px/1.2 sans-serif;
+        letter-spacing: 0.04em;
+        cursor: pointer;
+        transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+      }
+
+      #dual-blade-toggle[aria-pressed='true'] {
+        color: #08222c;
+        background: linear-gradient(180deg, #7ef6ff, #38d6f5);
+        border: 1px solid #c2fcff;
+        box-shadow: 0 0 14px rgba(72, 228, 255, 0.45);
+      }
+
       #results-blade-unlocked {
         display: inline-block;
         margin: 0 0 10px 6px;
@@ -845,6 +866,14 @@
               <span class="blade-unlock-tag">50 PT</span>
             </button>
           </div>
+          <button
+            id="dual-blade-toggle"
+            type="button"
+            aria-pressed="false"
+            title="Opt-in Beta: Track both left and right index fingertips simultaneously (ADR-020)"
+          >
+            Dual-Blade (2 Hands) · BETA: OFF
+          </button>
         </div>
         <div id="menu-choices">
           <button id="start-camera" type="button" disabled>

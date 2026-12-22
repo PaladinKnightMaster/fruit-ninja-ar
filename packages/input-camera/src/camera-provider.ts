@@ -1,6 +1,7 @@
 import type {
   NormalizedImageVec2,
   PointerState,
+  SecondaryHandObservation,
   TrackingConfig,
   TrackingState,
   VisionObservation,
@@ -48,6 +49,11 @@ export interface CameraPointerProvider {
   stop(): Promise<void>;
   getLatest(): PointerState | null;
   /**
+   * Secondary hand pointer when Dual-Blade Beta mode (`numHands: 2`, ADR-020)
+   * is active. Null in default single-hand mode or before a second hand is seen.
+   */
+  getSecondaryLatest(): PointerState | null;
+  /**
    * The most recent hand landmarks in normalized image coordinates, or null.
    *
    * Debug only, per ADR-018: the caller draws a wireframe from these instead
@@ -55,6 +61,11 @@ export interface CameraPointerProvider {
    * standing in for a missing hand.
    */
   latestLandmarks(): readonly NormalizedImageVec2[] | null;
+  /**
+   * Secondary hand landmarks in normalized image coordinates when Dual-Blade
+   * Beta mode (`numHands: 2`, ADR-020) is active, or null.
+   */
+  latestSecondaryLandmarks(): readonly NormalizedImageVec2[] | null;
   onStateChange(listener: (state: TrackingState) => void): () => void;
   /** Publish one observation without a camera. Null when the provider is stopped. */
   pushObservation(observation: VisionObservation, processedTimestampMs?: number): PointerState | null;
@@ -92,6 +103,12 @@ export function createCameraPointerProvider(
     ...(options.filter ? { filter: options.filter } : {}),
     ...(options.comfortPreset ? { comfortPreset: options.comfortPreset } : {}),
   });
+  const secondaryProcessor = createVisionPointerProcessor({
+    tracking: options.tracking,
+    minSpeed: options.minSpeed,
+    ...(options.filter ? { filter: options.filter } : {}),
+    ...(options.comfortPreset ? { comfortPreset: options.comfortPreset } : {}),
+  });
   const listeners = new Set<(state: TrackingState) => void>();
   let capture: CameraCapture | null = null;
   let started = false;
@@ -106,6 +123,9 @@ export function createCameraPointerProvider(
    * consumed by `input-core`, and is not written into any recorded session.
    */
   let latestLandmarks: readonly NormalizedImageVec2[] | null = null;
+  let latestSecondaryLandmarks: readonly NormalizedImageVec2[] | null = null;
+  let lastPrimaryTip: NormalizedImageVec2 | null = null;
+  let lastSecondaryTip: NormalizedImageVec2 | null = null;
 
   function now(): number {
     const value = options.nowMs?.();
@@ -130,7 +150,73 @@ export function createCameraPointerProvider(
     }
     lastSourceTimestampMs = observation.sourceTimestampMs;
     const previous = processor.getLatest()?.trackingState ?? null;
-    const next = processor.push(observation, processedTimestampMs);
+
+    let primaryObs: VisionObservation = observation;
+    let secondaryObs: VisionObservation | null = null;
+
+    if (
+      observation.handPresent &&
+      observation.indexTip &&
+      observation.secondaryHand?.handPresent &&
+      observation.secondaryHand.indexTip
+    ) {
+      const tip0 = observation.indexTip;
+      const tip1 = observation.secondaryHand.indexTip;
+      let swapSlots = false;
+      if (lastPrimaryTip && lastSecondaryTip) {
+        const directCost =
+          Math.hypot(tip0.x - lastPrimaryTip.x, tip0.y - lastPrimaryTip.y) +
+          Math.hypot(tip1.x - lastSecondaryTip.x, tip1.y - lastSecondaryTip.y);
+        const swappedCost =
+          Math.hypot(tip1.x - lastPrimaryTip.x, tip1.y - lastPrimaryTip.y) +
+          Math.hypot(tip0.x - lastSecondaryTip.x, tip0.y - lastSecondaryTip.y);
+        swapSlots = swappedCost + 0.015 < directCost;
+      } else if (lastPrimaryTip && !lastSecondaryTip) {
+        const d0 = Math.hypot(tip0.x - lastPrimaryTip.x, tip0.y - lastPrimaryTip.y);
+        const d1 = Math.hypot(tip1.x - lastPrimaryTip.x, tip1.y - lastPrimaryTip.y);
+        swapSlots = d1 + 0.025 < d0;
+      }
+
+      if (swapSlots) {
+        primaryObs = promoteSecondaryToObservation(
+          observation.secondaryHand,
+          observation.sourceTimestampMs,
+        );
+        secondaryObs = demotePrimaryToObservation(observation);
+      } else {
+        secondaryObs = promoteSecondaryToObservation(
+          observation.secondaryHand,
+          observation.sourceTimestampMs,
+        );
+      }
+    }
+
+    const next = processor.push(primaryObs, processedTimestampMs);
+    lastPrimaryTip =
+      primaryObs.handPresent && primaryObs.indexTip
+        ? { x: primaryObs.indexTip.x, y: primaryObs.indexTip.y }
+        : null;
+    latestLandmarks = primaryObs.landmarks ?? null;
+
+    if (secondaryObs) {
+      secondaryProcessor.push(secondaryObs, processedTimestampMs);
+      lastSecondaryTip = secondaryObs.indexTip
+        ? { x: secondaryObs.indexTip.x, y: secondaryObs.indexTip.y }
+        : null;
+      latestSecondaryLandmarks = secondaryObs.landmarks ?? null;
+    } else if (secondaryProcessor.getLatest() !== null) {
+      secondaryProcessor.push(
+        {
+          sourceTimestampMs: observation.sourceTimestampMs,
+          handPresent: false,
+          confidence: 0,
+        },
+        processedTimestampMs,
+      );
+      lastSecondaryTip = null;
+      latestSecondaryLandmarks = null;
+    }
+
     if (!next) {
       return null;
     }
@@ -140,7 +226,15 @@ export function createCameraPointerProvider(
 
   function failTracking(): void {
     const previous = processor.getLatest()?.trackingState ?? null;
-    const next = processor.fail(lastSourceTimestampMs, now());
+    const nowTime = now();
+    const next = processor.fail(lastSourceTimestampMs, nowTime);
+    if (secondaryProcessor.getLatest() !== null) {
+      secondaryProcessor.fail(lastSourceTimestampMs, nowTime);
+    }
+    lastPrimaryTip = null;
+    lastSecondaryTip = null;
+    latestLandmarks = null;
+    latestSecondaryLandmarks = null;
     if (!next) {
       return;
     }
@@ -160,9 +254,6 @@ export function createCameraPointerProvider(
         return;
       }
       publish(withFrameTime(observation, frame.sourceTimestampMs), now());
-      // Retained for the debug wireframe only (ADR-018). Not read by the
-      // pointer, the filter, or collision, and never recorded.
-      latestLandmarks = observation.landmarks ?? null;
     } catch (error) {
       if (!started) {
         return;
@@ -253,15 +344,28 @@ export function createCameraPointerProvider(
         return;
       }
       const latest = processor.getLatest();
-      if (latest && (latest.trackingState !== 'lost' || latest.slashActive || latest.continuous)) {
+      const latestSecondary = secondaryProcessor.getLatest();
+      if (
+        (latest && (latest.trackingState !== 'lost' || latest.slashActive || latest.continuous)) ||
+        (latestSecondary &&
+          (latestSecondary.trackingState !== 'lost' ||
+            latestSecondary.slashActive ||
+            latestSecondary.continuous))
+      ) {
         failTracking();
       }
     },
     getLatest(): PointerState | null {
       return processor.getLatest();
     },
+    getSecondaryLatest(): PointerState | null {
+      return secondaryProcessor.getLatest();
+    },
     latestLandmarks(): readonly NormalizedImageVec2[] | null {
       return latestLandmarks;
+    },
+    latestSecondaryLandmarks(): readonly NormalizedImageVec2[] | null {
+      return latestSecondaryLandmarks;
     },
     onStateChange(listener: (state: TrackingState) => void): () => void {
       listeners.add(listener);
@@ -305,9 +409,11 @@ export function createCameraPointerProvider(
       return processor.zoomScale();
     },
     setComfortPreset(preset: ComfortZoomPreset): ActiveRange {
+      secondaryProcessor.setComfortPreset(preset);
       return processor.setComfortPreset(preset);
     },
     recenterComfortZone(): ActiveRange {
+      secondaryProcessor.recenterComfortZone();
       return processor.recenterComfortZone();
     },
     videoElement(): HTMLVideoElement | null {
@@ -346,6 +452,60 @@ function withFrameTime(observation: VisionObservation, sourceTimestampMs: number
   if (observation.landmarks) {
     next.landmarks = observation.landmarks;
   }
+  if (observation.secondaryHand) {
+    next.secondaryHand = observation.secondaryHand;
+  }
   return next;
+}
+
+function promoteSecondaryToObservation(
+  secondary: SecondaryHandObservation,
+  sourceTimestampMs: number,
+): VisionObservation {
+  const obs: VisionObservation = {
+    sourceTimestampMs,
+    handPresent: secondary.handPresent,
+    confidence: secondary.confidence,
+  };
+  if (secondary.indexTip) {
+    obs.indexTip = { x: secondary.indexTip.x, y: secondary.indexTip.y };
+  }
+  if (secondary.tipVisibility !== undefined) {
+    obs.tipVisibility = secondary.tipVisibility;
+  }
+  if (secondary.handScaleM !== undefined) {
+    obs.handScaleM = secondary.handScaleM;
+  }
+  if (secondary.apparentSpan !== undefined) {
+    obs.apparentSpan = secondary.apparentSpan;
+  }
+  if (secondary.landmarks) {
+    obs.landmarks = secondary.landmarks;
+  }
+  return obs;
+}
+
+function demotePrimaryToObservation(observation: VisionObservation): VisionObservation {
+  const obs: VisionObservation = {
+    sourceTimestampMs: observation.sourceTimestampMs,
+    handPresent: observation.handPresent,
+    confidence: observation.confidence,
+  };
+  if (observation.indexTip) {
+    obs.indexTip = { x: observation.indexTip.x, y: observation.indexTip.y };
+  }
+  if (observation.tipVisibility !== undefined) {
+    obs.tipVisibility = observation.tipVisibility;
+  }
+  if (observation.handScaleM !== undefined) {
+    obs.handScaleM = observation.handScaleM;
+  }
+  if (observation.apparentSpan !== undefined) {
+    obs.apparentSpan = observation.apparentSpan;
+  }
+  if (observation.landmarks) {
+    obs.landmarks = observation.landmarks;
+  }
+  return obs;
 }
 

@@ -1,4 +1,8 @@
-import type { NormalizedImageVec2, VisionObservation } from '@camera-slice/contracts';
+import type {
+  NormalizedImageVec2,
+  SecondaryHandObservation,
+  VisionObservation,
+} from '@camera-slice/contracts';
 import { VisionAdapterError } from './errors';
 
 /**
@@ -25,11 +29,14 @@ export const HAND_LANDMARK_COUNT = 21;
 /**
  * Convert one Hand Landmarker result into a vision observation.
  * `sourceTimestampMs` is copied through. This function does not read a clock.
- * Only the first hand is read. Further hands are ignored.
+ * When `maxHands` is `1` (the MVP default), only the first hand is read.
+ * When `maxHands` is `2` (ADR-020 Dual-Blade Beta mode), a valid second hand
+ * in `landmarks[1]` is populated on `observation.secondaryHand`.
  */
 export function observationFromHandResult(
   result: unknown,
   sourceTimestampMs: number,
+  maxHands: 1 | 2 = 1,
 ): VisionObservation {
   if (!Number.isFinite(sourceTimestampMs)) {
     throw new VisionAdapterError('malformed-result', 'The camera frame timestamp is not finite.');
@@ -43,7 +50,7 @@ export function observationFromHandResult(
   if (!indexTip) {
     return absent(sourceTimestampMs);
   }
-  const score = handednessScore(result);
+  const score = handednessScore(result, 0);
   const observation: VisionObservation = {
     sourceTimestampMs,
     handPresent: true,
@@ -54,7 +61,7 @@ export function observationFromHandResult(
   if (visibility !== undefined) {
     observation.tipVisibility = visibility;
   }
-  const scale = handScaleM(result);
+  const scale = handScaleM(result, 0);
   if (scale !== undefined) {
     observation.handScaleM = scale;
   }
@@ -68,6 +75,37 @@ export function observationFromHandResult(
   const all = imageLandmarks(hand);
   if (all) {
     observation.landmarks = all;
+  }
+  if (maxHands === 2) {
+    const secondHandRaw: unknown = landmarks[1];
+    if (Array.isArray(secondHandRaw) && secondHandRaw.length > 0) {
+      const secondTip = finiteTip(secondHandRaw[INDEX_FINGER_TIP_LANDMARK]);
+      if (secondTip) {
+        const secondScore = handednessScore(result, 1);
+        const secondary: SecondaryHandObservation = {
+          handPresent: true,
+          confidence: secondScore ?? 1,
+          indexTip: secondTip,
+        };
+        const secondVisibility = tipVisibility(secondHandRaw);
+        if (secondVisibility !== undefined) {
+          secondary.tipVisibility = secondVisibility;
+        }
+        const secondScale = handScaleM(result, 1);
+        if (secondScale !== undefined) {
+          secondary.handScaleM = secondScale;
+        }
+        const secondSpan2d = apparentHandSpan(secondHandRaw);
+        if (secondSpan2d !== undefined) {
+          secondary.apparentSpan = secondSpan2d;
+        }
+        const secondAll = imageLandmarks(secondHandRaw);
+        if (secondAll) {
+          secondary.landmarks = secondAll;
+        }
+        observation.secondaryHand = secondary;
+      }
+    }
   }
   return observation;
 }
@@ -126,11 +164,11 @@ function finiteTip(tip: unknown): NormalizedImageVec2 | null {
   return { x, y };
 }
 
-function handednessScore(result: unknown): number | null {
+function handednessScore(result: unknown, handIndex = 0): number | null {
   if (typeof result !== 'object' || result === null || !('handedness' in result) || !Array.isArray(result.handedness)) {
     return null;
   }
-  const categories = result.handedness[0];
+  const categories = result.handedness[handIndex];
   if (!Array.isArray(categories)) {
     return null;
   }
@@ -183,12 +221,12 @@ function apparentHandSpan(hand: unknown[]): number | undefined {
  * The span is a scale, not a position, so it is a stable proxy for how close
  * the hand is to the camera. Absent when it cannot be measured.
  */
-function handScaleM(result: unknown): number | undefined {
+function handScaleM(result: unknown, handIndex = 0): number | undefined {
   const world = readWorldLandmarks(result);
   if (!world) {
     return undefined;
   }
-  const hand = world[0];
+  const hand = world[handIndex];
   if (!Array.isArray(hand) || hand.length < HAND_LANDMARK_COUNT) {
     return undefined;
   }

@@ -11,13 +11,19 @@ export function advancePlayableFrame(
   session: PlayableSession,
   pointer: PointerState | null,
   nowMs: number,
+  secondaryPointer: PointerState | null = null,
 ): { score: number; frame: SceneFrame } {
-  const events = session.update(pointer);
+  const primaryEvents = session.update(pointer);
+  const secondaryEvents =
+    secondaryPointer !== null ? session.update(secondaryPointer) : [];
+  const events =
+    secondaryEvents.length > 0 ? [...primaryEvents, ...secondaryEvents] : primaryEvents;
   return {
     score: session.score(),
     frame: {
       activeFruits: session.activeFruits(),
       pointer,
+      ...(secondaryPointer ? { secondaryPointer } : {}),
       events,
       nowMs,
     },

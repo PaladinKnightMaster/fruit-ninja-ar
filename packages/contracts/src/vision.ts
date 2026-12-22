@@ -1,6 +1,20 @@
 import type { NormalizedImageVec2 } from './coordinates';
 
 /**
+ * Optional second-hand observation when Dual-Blade Beta mode (`numHands: 2`,
+ * ADR-020) is active and a second hand is detected in the same frame.
+ */
+export interface SecondaryHandObservation {
+  handPresent: boolean;
+  confidence: number;
+  indexTip?: NormalizedImageVec2;
+  tipVisibility?: number;
+  handScaleM?: number;
+  apparentSpan?: number;
+  landmarks?: readonly NormalizedImageVec2[];
+}
+
+/**
  * One hand observation from the vision adapter.
  *
  * `indexTip` is in normalized image coordinates. It is not a gameplay pointer.
@@ -47,4 +61,9 @@ export interface VisionObservation {
    * measurement the system does not have.
    */
   landmarks?: readonly NormalizedImageVec2[];
+  /**
+   * Second hand detected in the same frame when Dual-Blade Beta mode (`numHands: 2`,
+   * ADR-020) is enabled. Absent in default single-hand mode or when only 0/1 hand is present.
+   */
+  secondaryHand?: SecondaryHandObservation;
 }

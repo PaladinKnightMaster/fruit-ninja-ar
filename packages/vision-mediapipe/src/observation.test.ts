@@ -166,4 +166,34 @@ describe('observationFromHandResult', () => {
       expect(observation.handScaleM).toBeUndefined();
     }
   });
+
+  it('populates secondaryHand when maxHands = 2 (ADR-020 Dual-Blade Beta) and omits it when maxHands = 1', () => {
+    const hand0 = Array.from({ length: 21 }, () => ({ x: 0.25, y: 0.5, z: 0 }));
+    hand0[8] = { x: 0.28, y: 0.42, z: -0.01 };
+    hand0[9] = { x: 0.25, y: 0.36, z: 0 };
+
+    const hand1 = Array.from({ length: 21 }, () => ({ x: 0.75, y: 0.5, z: 0 }));
+    hand1[8] = { x: 0.72, y: 0.44, z: -0.01 };
+    hand1[9] = { x: 0.75, y: 0.34, z: 0 };
+
+    const rawPayload = {
+      landmarks: [hand0, hand1],
+      handedness: [
+        [{ score: 0.91, index: 0, categoryName: 'Right', displayName: 'Right' }],
+        [{ score: 0.88, index: 1, categoryName: 'Left', displayName: 'Left' }],
+      ],
+    };
+
+    const singleHandObs = observationFromHandResult(rawPayload, 500, 1);
+    expect(singleHandObs.secondaryHand).toBeUndefined();
+
+    const dualHandObs = observationFromHandResult(rawPayload, 500, 2);
+    expect(dualHandObs.indexTip).toEqual({ x: 0.28, y: 0.42 });
+    expect(dualHandObs.secondaryHand).toMatchObject({
+      handPresent: true,
+      confidence: 0.88,
+      indexTip: { x: 0.72, y: 0.44 },
+    });
+    expect(dualHandObs.secondaryHand?.landmarks).toHaveLength(21);
+  });
 });
