@@ -143,6 +143,10 @@ export interface MinimalMouseScene {
   graphicsBackend(): string;
   /** Resume the slice tone after a user gesture. Sound is not required to play. */
   unlockAudio(): void;
+  /** Mute or unmute all synthesized gameplay audio cues. */
+  setAudioMuted(muted: boolean): void;
+  /** True when synthesized gameplay audio is muted. */
+  audioMuted(): boolean;
   /** Optional presentation audio cues for round start, combo bonus, countdown, and round end. */
   playRoundStart(): void;
   playComboFanfare(comboSize: number): void;
@@ -492,6 +496,12 @@ export async function createMinimalMouseScene(
           return;
         }
         sliceAudio.unlock();
+      },
+      setAudioMuted(muted: boolean): void {
+        sliceAudio.setMuted(muted);
+      },
+      audioMuted(): boolean {
+        return sliceAudio.muted();
       },
       playRoundStart(): void {
         if (disposed) {

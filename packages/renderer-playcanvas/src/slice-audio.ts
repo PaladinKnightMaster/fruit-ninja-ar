@@ -92,6 +92,10 @@ export interface RoundEndSoundProfile {
 export interface SliceAudio {
   /** Call from a click or key so the browser allows sound. */
   unlock(): void;
+  /** Mute or unmute all synthesized gameplay audio cues. */
+  setMuted(muted: boolean): void;
+  /** True when synthesized gameplay audio is muted. */
+  muted(): boolean;
   /** Plays for `fruit-sliced` events. */
   playEvents(events: readonly GameEvent[]): void;
   /** Plays a speed-pitched blade air-whoosh when a continuous slash activates. */
@@ -372,6 +376,7 @@ export function createSliceAudio(createContext?: () => AudioContext | null): Sli
   let context: AudioContext | null = null;
   let splashBuffer: AudioBuffer | null = null;
   let disabled = false;
+  let isMuted = false;
   let voices = 0;
   let lastSliceTime = Number.NEGATIVE_INFINITY;
   let lastWhooshTime = Number.NEGATIVE_INFINITY;
@@ -381,7 +386,7 @@ export function createSliceAudio(createContext?: () => AudioContext | null): Sli
   let comboStep = 0;
 
   function contextOrNull(): AudioContext | null {
-    if (disabled) {
+    if (disabled || isMuted) {
       return null;
     }
     if (context) {
@@ -445,6 +450,9 @@ export function createSliceAudio(createContext?: () => AudioContext | null): Sli
 
   return {
     unlock(): void {
+      if (isMuted) {
+        return;
+      }
       const ctx = contextOrNull();
       if (!ctx || ctx.state !== 'suspended') {
         return;
@@ -452,6 +460,12 @@ export function createSliceAudio(createContext?: () => AudioContext | null): Sli
       void ctx.resume().catch(() => {
         disabled = true;
       });
+    },
+    setMuted(muted: boolean): void {
+      isMuted = Boolean(muted);
+    },
+    muted(): boolean {
+      return isMuted;
     },
     playEvents(events: readonly GameEvent[]): void {
       const ctx = contextOrNull();

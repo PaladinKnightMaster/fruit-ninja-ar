@@ -294,10 +294,30 @@
 
       #start-camera.floating {
         position: fixed;
-        top: 16px;
+        top: 52px;
         right: 16px;
         z-index: 7;
         max-width: 16rem;
+      }
+
+      #audio-mute-toggle {
+        position: fixed;
+        top: 16px;
+        right: 16px;
+        z-index: 6;
+        padding: 6px 12px;
+        color: #fff5dc;
+        background: rgba(24, 15, 10, 0.78);
+        border: 1px solid rgba(255, 198, 92, 0.42);
+        border-radius: 999px;
+        font: 700 12px/1.2 sans-serif;
+        cursor: pointer;
+      }
+
+      #audio-mute-toggle[aria-pressed='true'] {
+        color: #ffb8b8;
+        background: rgba(54, 18, 22, 0.86);
+        border-color: rgba(255, 108, 120, 0.55);
       }
 
       #camera-preview-toggle {
@@ -694,6 +714,14 @@
     <div id="slash-retry-orb" hidden aria-hidden="true">
       <span id="slash-retry-label">SLASH HERE WITH FINGER TO PLAY AGAIN</span>
     </div>
+    <button
+      id="audio-mute-toggle"
+      type="button"
+      aria-pressed="false"
+      title="Toggle gameplay sound (Shortcut: M)"
+    >
+      Sound: ON [M]
+    </button>
     <button id="finish-round" type="button" hidden>Finish</button>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -22,6 +22,12 @@ test.describe('Camera Slice app shell', () => {
     await expect(startCamera).toHaveText('Start camera and move your index finger to slice.');
     await expect(startMouse).toHaveText('Drag the cursor to slice.');
 
+    const audioMuteToggle = page.locator('#audio-mute-toggle');
+    await expect(audioMuteToggle).toHaveText('Sound: ON [M]');
+    await audioMuteToggle.click();
+    await expect(audioMuteToggle).toHaveText('Muted [M]');
+    await expect(audioMuteToggle).toHaveAttribute('aria-pressed', 'true');
+
     await startMouse.click();
 
     await expect(menu).toBeHidden();

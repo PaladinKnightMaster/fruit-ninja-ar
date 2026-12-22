@@ -1,4 +1,6 @@
 import type { GameEvent } from '@camera-slice/contracts';
+import type { ComfortZoomPreset } from '@camera-slice/input-core';
+import type { GameModeId } from './game-modes';
 import type { RoundEndReason } from './shell-flow';
 
 /** Three missed waves end a standard arcade round. */
@@ -19,8 +21,17 @@ export const cameraWarmupGraceMs = 4_000;
 /** Final 20 seconds of a 60s round trigger the Final Blitz wave phase. */
 export const defaultBlitzRemainingMs = 20_000;
 
-/** LocalStorage key for persistent personal-best score. */
+/** LocalStorage key for persistent personal-best score (legacy / Arcade default). */
 export const bestScoreStorageKey = 'camera-slice.best-score.v1';
+
+/** Per-mode LocalStorage keys for personal-best scores. */
+export function bestScoreStorageKeyForMode(mode: GameModeId = 'arcade'): string {
+  return `camera-slice.best-score.${mode}.v1`;
+}
+
+export const savedGameModeStorageKey = 'camera-slice.game-mode.v1';
+export const savedComfortPresetStorageKey = 'camera-slice.comfort-preset.v1';
+export const savedAudioMutedStorageKey = 'camera-slice.audio-muted.v1';
 
 export interface RoundRulesConfig {
   maxStrikes?: number;
@@ -262,13 +273,19 @@ function defaultStorage(): StorageLike | null {
   }
 }
 
-/** Reads the saved personal-best score, or `0` when absent/invalid. */
-export function readBestScore(storage: StorageLike | null = defaultStorage()): number {
+/** Reads the saved personal-best score for `mode`, or `0` when absent/invalid. */
+export function readBestScore(
+  storage: StorageLike | null = defaultStorage(),
+  mode: GameModeId = 'arcade',
+): number {
   if (!storage) {
     return 0;
   }
   try {
-    const raw = storage.getItem(bestScoreStorageKey);
+    const modeKey = bestScoreStorageKeyForMode(mode);
+    const raw =
+      storage.getItem(modeKey) ??
+      (mode === 'arcade' ? storage.getItem(bestScoreStorageKey) : null);
     if (!raw) {
       return 0;
     }
@@ -279,22 +296,102 @@ export function readBestScore(storage: StorageLike | null = defaultStorage()): n
   }
 }
 
-/** Updates the saved personal-best score if `score` beats it. */
+/** Updates the saved personal-best score for `mode` if `score` beats it. */
 export function recordBestScore(
   score: number,
   storage: StorageLike | null = defaultStorage(),
+  mode: GameModeId = 'arcade',
 ): { bestScore: number; isNewBest: boolean } {
   const cleanScore = Number.isFinite(score) && score > 0 ? Math.trunc(score) : 0;
-  const previousBest = readBestScore(storage);
+  const previousBest = readBestScore(storage, mode);
   if (cleanScore > previousBest) {
     try {
-      storage?.setItem?.(bestScoreStorageKey, String(cleanScore));
+      storage?.setItem?.(bestScoreStorageKeyForMode(mode), String(cleanScore));
+      if (mode === 'arcade') {
+        storage?.setItem?.(bestScoreStorageKey, String(cleanScore));
+      }
     } catch {
       // Ignore storage quota or privacy-mode errors.
     }
     return { bestScore: cleanScore, isNewBest: true };
   }
   return { bestScore: previousBest, isNewBest: false };
+}
+
+export function readSavedGameMode(storage: StorageLike | null = defaultStorage()): GameModeId {
+  if (!storage) {
+    return 'arcade';
+  }
+  try {
+    const raw = storage.getItem(savedGameModeStorageKey);
+    if (raw === 'arcade' || raw === 'classic' || raw === 'zen') {
+      return raw;
+    }
+    return 'arcade';
+  } catch {
+    return 'arcade';
+  }
+}
+
+export function saveGameMode(
+  mode: GameModeId,
+  storage: StorageLike | null = defaultStorage(),
+): void {
+  try {
+    storage?.setItem?.(savedGameModeStorageKey, mode);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function readSavedComfortPreset(
+  storage: StorageLike | null = defaultStorage(),
+): ComfortZoomPreset {
+  if (!storage) {
+    return 'auto';
+  }
+  try {
+    const raw = storage.getItem(savedComfortPresetStorageKey);
+    if (raw === 'auto' || raw === 'comfort' || raw === 'wrist' || raw === 'full') {
+      return raw;
+    }
+    return 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+export function saveComfortPreset(
+  preset: ComfortZoomPreset,
+  storage: StorageLike | null = defaultStorage(),
+): void {
+  try {
+    storage?.setItem?.(savedComfortPresetStorageKey, preset);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function readSavedAudioMuted(storage: StorageLike | null = defaultStorage()): boolean {
+  if (!storage) {
+    return false;
+  }
+  try {
+    return storage.getItem(savedAudioMutedStorageKey) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveAudioMuted(
+  muted: boolean,
+  storage: StorageLike | null = defaultStorage(),
+): void {
+  try {
+    storage?.setItem?.(savedAudioMutedStorageKey, muted ? 'true' : 'false');
+  } catch {
+    // Ignore storage errors.
+  }
 }
 
 export interface RoundStatusHud {

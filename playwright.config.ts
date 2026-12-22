@@ -41,13 +41,15 @@ function resolveChromiumExecutablePath(): string | undefined {
 }
 
 const fallbackExecutablePath = resolveChromiumExecutablePath();
+const e2ePort = Number(process.env['PLAYWRIGHT_PORT'] ?? 5188);
+const e2eBaseUrl = `http://127.0.0.1:${e2ePort}`;
 
 export default defineConfig({
   testDir: 'tests/integration',
   fullyParallel: true,
   reporter: 'list',
   use: {
-    baseURL: 'http://127.0.0.1:5173',
+    baseURL: e2eBaseUrl,
     trace: 'on-first-retry',
     ...(fallbackExecutablePath
       ? { launchOptions: { executablePath: fallbackExecutablePath } }
@@ -60,8 +62,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'pnpm dev',
-    url: 'http://127.0.0.1:5173',
+    command: `pnpm --filter @camera-slice/web exec vite --port ${e2ePort}`,
+    url: e2eBaseUrl,
     reuseExistingServer: true,
   },
 });
