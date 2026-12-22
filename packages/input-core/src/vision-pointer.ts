@@ -47,6 +47,7 @@ export interface VisionPointerProcessor {
   comfortPreset(): ComfortZoomPreset;
   comfortAnchor(): { x: number; y: number };
   comfortLocked(): boolean;
+  zoomScale(): number;
   setComfortPreset(preset: ComfortZoomPreset): ActiveRange;
   recenterComfortZone(): ActiveRange;
 }
@@ -175,6 +176,7 @@ export function createVisionPointerProcessor(
       const dynamicRange = comfortZone.update(
         observation.indexTip ?? null,
         observation.handPresent,
+        observation.apparentSpan,
       );
       const gameplay = observation.indexTip
         ? imageLandmarkToNormalizedGameplay(observation.indexTip, {
@@ -229,6 +231,9 @@ export function createVisionPointerProcessor(
     },
     comfortLocked(): boolean {
       return comfortZone.locked();
+    },
+    zoomScale(): number {
+      return comfortZone.zoomScale();
     },
     setComfortPreset(preset: ComfortZoomPreset): ActiveRange {
       filter.clear();

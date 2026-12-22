@@ -67,8 +67,14 @@ export interface CameraPointerProvider {
   comfortPreset(): ComfortZoomPreset;
   comfortAnchor(): { x: number; y: number };
   comfortLocked(): boolean;
+  zoomScale(): number;
   setComfortPreset(preset: ComfortZoomPreset): ActiveRange;
   recenterComfortZone(): ActiveRange;
+  /**
+   * Hidden capture `<video>` element, or `null` when stopped.
+   * Exposed solely for opt-in player framing PiP (`#hand-radar-hud`) per ADR-019.
+   */
+  videoElement(): HTMLVideoElement | null;
 }
 
 /**
@@ -295,11 +301,17 @@ export function createCameraPointerProvider(
     comfortLocked(): boolean {
       return processor.comfortLocked();
     },
+    zoomScale(): number {
+      return processor.zoomScale();
+    },
     setComfortPreset(preset: ComfortZoomPreset): ActiveRange {
       return processor.setComfortPreset(preset);
     },
     recenterComfortZone(): ActiveRange {
       return processor.recenterComfortZone();
+    },
+    videoElement(): HTMLVideoElement | null {
+      return capture?.video ?? null;
     },
   };
   requestStop = () => {
@@ -322,6 +334,9 @@ function withFrameTime(observation: VisionObservation, sourceTimestampMs: number
   }
   if (observation.handScaleM !== undefined) {
     next.handScaleM = observation.handScaleM;
+  }
+  if (observation.apparentSpan !== undefined) {
+    next.apparentSpan = observation.apparentSpan;
   }
   // ADR-018's debug landmarks. This function rebuilds the observation field by
   // field, and it has already silently dropped `tipVisibility` once, so the

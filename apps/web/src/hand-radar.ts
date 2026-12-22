@@ -11,6 +11,7 @@ export interface HandRadarModel {
   zoomLabel: string;
   statusLabel: string;
   statusTone: HandRadarTone;
+  mirrorX: boolean;
   viewportRect: FrameRect | null;
   anchorPoint: { x: number; y: number; locked: boolean } | null;
   deadBandTopY: number;
@@ -18,7 +19,14 @@ export interface HandRadarModel {
   wireframePoints: readonly { x: number; y: number }[] | null;
 }
 
-export function comfortZoomLabel(preset: ComfortZoomPreset): string {
+export function comfortZoomLabel(preset: ComfortZoomPreset, zoomScale?: number): string {
+  if (preset === 'auto') {
+    const scaleText =
+      zoomScale !== undefined && Number.isFinite(zoomScale)
+        ? `${zoomScale.toFixed(2)}×`
+        : '1.40×';
+    return `Zoom: Auto (${scaleText})`;
+  }
   if (preset === 'wrist') {
     return 'Zoom: 1.65× Wrist';
   }
@@ -29,13 +37,16 @@ export function comfortZoomLabel(preset: ComfortZoomPreset): string {
 }
 
 export function nextComfortZoomPreset(current: ComfortZoomPreset): ComfortZoomPreset {
+  if (current === 'auto') {
+    return 'comfort';
+  }
   if (current === 'comfort') {
     return 'wrist';
   }
   if (current === 'wrist') {
     return 'full';
   }
-  return 'comfort';
+  return 'auto';
 }
 
 function mirrorFrameX(x: number, mirrorX: boolean): number {
@@ -45,7 +56,7 @@ function mirrorFrameX(x: number, mirrorX: boolean): number {
 /**
  * Pure, DOM-free radar model builder for the camera Hand Zone Radar HUD.
  * Displays the active comfort-zone viewport rectangle, anchor reticle, dead-band
- * line, and mirrored hand wireframe (ADR-018) in player-facing coordinates.
+ * line, and mirrored hand wireframe (ADR-018 / ADR-019) in player-facing coordinates.
  */
 export function buildHandRadarModel(input: {
   visible: boolean;
@@ -54,6 +65,7 @@ export function buildHandRadarModel(input: {
   baseBottomInset: number;
   mirrorX: boolean;
   preset: ComfortZoomPreset;
+  zoomScale?: number;
   landmarks?: readonly NormalizedImageVec2[] | null;
   anchor?: { x: number; y: number } | null;
   locked?: boolean;
@@ -62,7 +74,7 @@ export function buildHandRadarModel(input: {
   const deadBandTopY = Number.isFinite(input.baseBottomInset)
     ? Math.max(0, Math.min(1, 1 - input.baseBottomInset))
     : 0.74;
-  const zoomLabel = comfortZoomLabel(input.preset);
+  const zoomLabel = comfortZoomLabel(input.preset, input.zoomScale);
 
   if (!input.visible) {
     return {
@@ -70,6 +82,7 @@ export function buildHandRadarModel(input: {
       zoomLabel,
       statusLabel: 'SHOW ONE HAND',
       statusTone: 'searching',
+      mirrorX: input.mirrorX,
       viewportRect: null,
       anchorPoint: null,
       deadBandTopY,
@@ -136,6 +149,7 @@ export function buildHandRadarModel(input: {
       zoomLabel,
       statusLabel: 'RECENTERED',
       statusTone: 'ok',
+      mirrorX: input.mirrorX,
       viewportRect,
       anchorPoint,
       deadBandTopY,
@@ -150,6 +164,7 @@ export function buildHandRadarModel(input: {
       zoomLabel,
       statusLabel: 'SHOW ONE HAND',
       statusTone: 'searching',
+      mirrorX: input.mirrorX,
       viewportRect,
       anchorPoint,
       deadBandTopY,
@@ -159,11 +174,13 @@ export function buildHandRadarModel(input: {
   }
 
   if (pointerDot.clamped) {
+    const nearBottom = viewportRect ? pointerDot.y >= viewportRect.bottom - 0.015 : pointerDot.y >= 0.72;
     return {
       visible: true,
       zoomLabel,
-      statusLabel: 'MOVE HAND INWARD',
+      statusLabel: nearBottom ? 'RAISE HAND SLIGHTLY' : 'MOVE HAND INWARD',
       statusTone: 'warn',
+      mirrorX: input.mirrorX,
       viewportRect,
       anchorPoint,
       deadBandTopY,
@@ -172,11 +189,21 @@ export function buildHandRadarModel(input: {
     };
   }
 
+  const autoStatus =
+    input.preset === 'auto' && input.zoomScale !== undefined && Number.isFinite(input.zoomScale)
+      ? input.zoomScale <= 1.06
+        ? 'CLOSE · WIDE VIEW'
+        : input.zoomScale >= 1.62
+          ? 'FAR · AUTO ZOOMED'
+          : 'AUTO ZOOM · GOOD'
+      : 'HAND CENTERED';
+
   return {
     visible: true,
     zoomLabel,
-    statusLabel: input.locked ? 'SLASH LOCKED' : 'HAND CENTERED',
+    statusLabel: input.locked ? 'SLASH LOCKED' : autoStatus,
     statusTone: 'ok',
+    mirrorX: input.mirrorX,
     viewportRect,
     anchorPoint,
     deadBandTopY,
@@ -186,13 +213,15 @@ export function buildHandRadarModel(input: {
 }
 
 export interface HandRadarHud {
-  paint(model: HandRadarModel): void;
+  paint(model: HandRadarModel, videoSource?: HTMLVideoElement | null): void;
   setVisible(visible: boolean): void;
+  pipEnabled(): boolean;
 }
 
 /**
- * Mounts the compact Camera Hand Zone Radar + Zoom preset toggle + Quick Recenter
- * in the bottom-right corner during camera play.
+ * Mounts the compact Camera Hand Zone Radar + Distance Auto-Zoom toggle +
+ * Quick Recenter + Opt-In Mirrored `Cam PiP` framing toggle (ADR-019) in the
+ * bottom-right corner during camera play.
  */
 export function mountHandRadarHud(
   parent: HTMLElement,
@@ -205,8 +234,8 @@ export function mountHandRadarHud(
 
   const canvas = document.createElement('canvas');
   canvas.id = 'hand-radar-canvas';
-  canvas.width = 148;
-  canvas.height = 84;
+  canvas.width = 164;
+  canvas.height = 92;
 
   const statusNode = document.createElement('span');
   statusNode.id = 'hand-radar-status';
@@ -218,10 +247,14 @@ export function mountHandRadarHud(
   const zoomButton = document.createElement('button');
   zoomButton.id = 'hand-radar-zoom';
   zoomButton.type = 'button';
-  zoomButton.textContent = comfortZoomLabel('comfort');
+  zoomButton.textContent = comfortZoomLabel('auto');
+  zoomButton.title = 'Cycle camera viewport zoom (Auto distance / 1.35× / 1.65× / 1.0×)';
   zoomButton.addEventListener('click', () => {
     options.onCyclePreset();
   });
+
+  const secondaryRow = document.createElement('div');
+  secondaryRow.className = 'hand-radar-secondary-row';
 
   const recenterButton = document.createElement('button');
   recenterButton.id = 'hand-radar-recenter';
@@ -232,7 +265,21 @@ export function mountHandRadarHud(
     options.onRecenter();
   });
 
-  actionsRow.append(zoomButton, recenterButton);
+  let livePipEnabled = false;
+  const pipButton = document.createElement('button');
+  pipButton.id = 'hand-radar-pip';
+  pipButton.type = 'button';
+  pipButton.setAttribute('aria-pressed', 'false');
+  pipButton.textContent = 'Cam PiP';
+  pipButton.title = 'Toggle mirrored live camera framing preview inside this mini radar (Off by default)';
+  pipButton.addEventListener('click', () => {
+    livePipEnabled = !livePipEnabled;
+    pipButton.setAttribute('aria-pressed', livePipEnabled ? 'true' : 'false');
+    pipButton.textContent = livePipEnabled ? 'PiP: ON' : 'Cam PiP';
+  });
+
+  secondaryRow.append(recenterButton, pipButton);
+  actionsRow.append(zoomButton, secondaryRow);
   container.append(canvas, statusNode, actionsRow);
   parent.append(container);
 
@@ -241,7 +288,11 @@ export function mountHandRadarHud(
   let lastZoom = '';
 
   return {
-    paint(model: HandRadarModel): void {
+    pipEnabled(): boolean {
+      return livePipEnabled;
+    },
+
+    paint(model: HandRadarModel, videoSource?: HTMLVideoElement | null): void {
       container.hidden = !model.visible;
       if (!model.visible) {
         return;
@@ -268,12 +319,34 @@ export function mountHandRadarHud(
       const h = canvas.height;
       ctx.clearRect(0, 0, w, h);
 
-      // Opaque sensor backdrop (ADR-011 / ADR-018: geometry only, no raw camera video)
-      ctx.fillStyle = 'rgba(10, 14, 20, 0.92)';
-      ctx.fillRect(0, 0, w, h);
+      const canPaintPip =
+        livePipEnabled &&
+        videoSource !== null &&
+        videoSource !== undefined &&
+        videoSource.readyState >= 2 &&
+        videoSource.videoWidth > 0 &&
+        videoSource.videoHeight > 0;
+
+      if (canPaintPip) {
+        // ADR-019 opt-in player framing PiP: mirrored to match player movement,
+        // confined strictly to this 164x92 HUD canvas, never in #game or sessions.
+        ctx.save();
+        if (model.mirrorX) {
+          ctx.translate(w, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(videoSource, 0, 0, w, h);
+        ctx.restore();
+        ctx.fillStyle = 'rgba(8, 12, 18, 0.30)';
+        ctx.fillRect(0, 0, w, h);
+      } else {
+        // Default opaque wireframe-only sensor backdrop (ADR-018 / ADR-019)
+        ctx.fillStyle = 'rgba(10, 14, 20, 0.92)';
+        ctx.fillRect(0, 0, w, h);
+      }
 
       // Subtle rule-of-thirds sensor grid
-      ctx.strokeStyle = 'rgba(120, 180, 220, 0.1)';
+      ctx.strokeStyle = 'rgba(120, 180, 220, 0.12)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(w / 3, 0);
@@ -288,9 +361,9 @@ export function mountHandRadarHud(
 
       // Bottom dead-band shading + boundary line
       const deadY = Math.round(model.deadBandTopY * h);
-      ctx.fillStyle = 'rgba(255, 72, 88, 0.16)';
+      ctx.fillStyle = canPaintPip ? 'rgba(255, 58, 76, 0.26)' : 'rgba(255, 72, 88, 0.16)';
       ctx.fillRect(0, deadY, w, h - deadY);
-      ctx.strokeStyle = 'rgba(255, 108, 120, 0.45)';
+      ctx.strokeStyle = 'rgba(255, 108, 120, 0.55)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, deadY);
@@ -305,12 +378,12 @@ export function mountHandRadarHud(
         const rh = (model.viewportRect.bottom - model.viewportRect.top) * h;
         ctx.fillStyle =
           model.statusTone === 'warn'
-            ? 'rgba(255, 184, 48, 0.13)'
-            : 'rgba(88, 224, 255, 0.12)';
+            ? 'rgba(255, 184, 48, 0.15)'
+            : 'rgba(88, 224, 255, 0.13)';
         ctx.fillRect(rx, ry, rw, rh);
         ctx.strokeStyle =
           model.statusTone === 'warn' ? '#ffb830' : '#5ce1ff';
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 1.6;
         ctx.strokeRect(rx, ry, rw, rh);
       }
 
@@ -319,9 +392,9 @@ export function mountHandRadarHud(
         const ax = model.anchorPoint.x * w;
         const ay = model.anchorPoint.y * h;
         ctx.strokeStyle = model.anchorPoint.locked
-          ? 'rgba(255, 226, 120, 0.88)'
-          : 'rgba(92, 225, 255, 0.65)';
-        ctx.lineWidth = 1.2;
+          ? 'rgba(255, 226, 120, 0.92)'
+          : 'rgba(92, 225, 255, 0.72)';
+        ctx.lineWidth = 1.25;
         ctx.beginPath();
         ctx.moveTo(ax - 4, ay);
         ctx.lineTo(ax + 4, ay);
@@ -332,8 +405,8 @@ export function mountHandRadarHud(
 
       // 21-point mini hand wireframe + highlighted index finger chain (ADR-018)
       if (model.wireframePoints) {
-        ctx.strokeStyle = 'rgba(130, 225, 205, 0.58)';
-        ctx.lineWidth = 1.1;
+        ctx.strokeStyle = canPaintPip ? 'rgba(150, 255, 228, 0.75)' : 'rgba(130, 225, 205, 0.58)';
+        ctx.lineWidth = 1.15;
         ctx.beginPath();
         for (const [a, b] of HAND_EDGES) {
           const pa = model.wireframePoints[a];
@@ -347,8 +420,8 @@ export function mountHandRadarHud(
         ctx.stroke();
 
         // Highlighted index chain (wrist 0 -> index MCP 5 -> index tip 8)
-        ctx.strokeStyle = 'rgba(255, 226, 120, 0.96)';
-        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = 'rgba(255, 226, 120, 0.98)';
+        ctx.lineWidth = 1.85;
         ctx.beginPath();
         for (const [a, b] of INDEX_CHAIN_EDGES) {
           const pa = model.wireframePoints[a];
@@ -362,7 +435,7 @@ export function mountHandRadarHud(
         ctx.stroke();
 
         // Landmark joint dots
-        ctx.fillStyle = 'rgba(200, 245, 230, 0.82)';
+        ctx.fillStyle = 'rgba(200, 245, 230, 0.85)';
         for (const pt of model.wireframePoints) {
           ctx.beginPath();
           ctx.arc(pt.x * w, pt.y * h, 1.35, 0, Math.PI * 2);
@@ -389,6 +462,11 @@ export function mountHandRadarHud(
     },
 
     setVisible(visible: boolean): void {
+      if (!visible && livePipEnabled) {
+        // Clear any video pixels when hidden so no stale frame lingers in memory.
+        const ctx = canvas.getContext('2d');
+        ctx?.clearRect(0, 0, canvas.width, canvas.height);
+      }
       container.hidden = !visible;
     },
   };

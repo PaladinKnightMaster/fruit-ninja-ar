@@ -4,7 +4,7 @@
 - **Date:** 2026-10-01
 - **Decision owners:** Project team
 - **Supersedes:** None
-- **Superseded by:** None
+- **Superseded by:** Partially superseded by ADR-019 (opt-in player framing PiP and 2D `apparentSpan` auto-zoom; developer debug preview remains wireframe-only)
 
 ## Context
 

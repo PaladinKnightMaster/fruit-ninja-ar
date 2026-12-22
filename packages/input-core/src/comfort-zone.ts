@@ -1,34 +1,69 @@
 import type { NormalizedImageVec2 } from '@camera-slice/contracts';
 import type { ActiveRange } from './mirror';
 
-export type ComfortZoomPreset = 'full' | 'comfort' | 'wrist';
+export type ComfortZoomPreset = 'auto' | 'full' | 'comfort' | 'wrist';
 
 export const comfortZoomScales: Readonly<Record<ComfortZoomPreset, number>> = {
+  auto: 1.4,
   full: 1,
   comfort: 1.35,
   wrist: 1.65,
 };
 
 /**
- * Image-space step per frame above which the comfort-zone anchor locks in place
- * so a fast slash never shifts the coordinate mapping mid-swipe.
+ * Image-space step per frame above which the comfort-zone anchor and auto-zoom
+ * scale lock in place so a fast slash never shifts coordinate mapping mid-swipe.
  */
 export const defaultSlashLockStep = 0.018;
 
 /**
  * Slow exponential smoothing factor for the resting hand center anchor.
  */
-export const defaultAnchorAlpha = 0.04;
+export const defaultAnchorAlpha = 0.045;
+
+/**
+ * Slow exponential smoothing factor for distance-based auto-zoom (`apparentSpan`).
+ */
+export const defaultAutoZoomAlpha = 0.035;
+
+/**
+ * Reference apparent wrist-to-middle-MCP image span (`~0.165` when seated ~55 cm
+ * from a 720p webcam). Larger spans zoom out toward `1.0x`; smaller spans zoom
+ * in up to `maxAutoZoomScale` (`1.85x`) per ADR-019.
+ */
+export const referenceApparentSpan = 0.22;
+export const minAutoZoomScale = 1.0;
+export const maxAutoZoomScale = 1.85;
+
+/**
+ * Computes the target zoom scale (`1.0 .. 1.85`) from 2D image-space `apparentSpan`.
+ * - Close hand (`apparentSpan >= 0.22`): `1.0x` (full wide viewport, zero edge-clamping)
+ * - Medium desk distance (`apparentSpan = 0.14`): `~1.48x`
+ * - Standing / leaning back (`apparentSpan <= 0.07`): `1.85x`
+ */
+export function targetZoomForApparentSpan(apparentSpan: number | null | undefined): number {
+  if (apparentSpan === null || apparentSpan === undefined || !Number.isFinite(apparentSpan) || !(apparentSpan > 0)) {
+    return comfortZoomScales.auto;
+  }
+  const clampedSpan = clamp(apparentSpan, 0.055, 0.28);
+  const rawZoom = Math.pow(referenceApparentSpan / clampedSpan, 0.8);
+  return clamp(rawZoom, minAutoZoomScale, maxAutoZoomScale);
+}
 
 export interface ComfortZoneOptions {
   baseRange: ActiveRange;
   preset?: ComfortZoomPreset;
   anchorAlpha?: number;
+  autoZoomAlpha?: number;
   slashLockStep?: number;
 }
 
 export interface ComfortZoneTracker {
-  update(indexTip: NormalizedImageVec2 | null, handPresent: boolean): ActiveRange;
+  update(
+    indexTip: NormalizedImageVec2 | null,
+    handPresent: boolean,
+    apparentSpan?: number | null,
+  ): ActiveRange;
   currentRange(): ActiveRange;
   anchor(): { x: number; y: number };
   locked(): boolean;
@@ -84,8 +119,8 @@ export function computeZoomedActiveRange(
   anchor: { x: number; y: number },
 ): ActiveRange {
   const base = sanitizeBaseRange(baseRange);
-  const safeZoom = Number.isFinite(zoomScale) && zoomScale > 1 ? Math.min(2.2, zoomScale) : 1;
-  if (safeZoom <= 1) {
+  const safeZoom = Number.isFinite(zoomScale) && zoomScale > 1.005 ? Math.min(2.2, zoomScale) : 1;
+  if (safeZoom <= 1.005) {
     return {
       top: base.top,
       right: base.right,
@@ -115,35 +150,46 @@ export function computeZoomedActiveRange(
 
 /**
  * Tracks the player's resting hand zone and computes a zoomed, auto-centered
- * `ActiveRange` that locks during fast slashes.
+ * `ActiveRange` that adapts to camera distance (`apparentSpan` in `'auto'` mode)
+ * and locks during fast slashes.
  */
 export function createComfortZoneTracker(options: ComfortZoneOptions): ComfortZoneTracker {
   const base = sanitizeBaseRange(options.baseRange);
   const anchorAlpha = clamp(options.anchorAlpha ?? defaultAnchorAlpha, 0.005, 0.25);
+  const autoZoomAlpha = clamp(options.autoZoomAlpha ?? defaultAutoZoomAlpha, 0.005, 0.25);
   const slashLockStep = Math.max(0.004, options.slashLockStep ?? defaultSlashLockStep);
 
   let currentPreset: ComfortZoomPreset = options.preset ?? 'full';
+  let smoothedAutoZoom = comfortZoomScales.auto;
+  let hasInitialSpan = false;
   let anchorX = base.centerX;
   let anchorY = base.centerY;
   let lastTip: { x: number; y: number } | null = null;
   let isLocked = false;
-  let activeRange = computeZoomedActiveRange(
-    options.baseRange,
-    comfortZoomScales[currentPreset],
-    { x: anchorX, y: anchorY },
-  );
+
+  function effectiveZoom(): number {
+    return currentPreset === 'auto' ? smoothedAutoZoom : comfortZoomScales[currentPreset];
+  }
+
+  let activeRange = computeZoomedActiveRange(options.baseRange, effectiveZoom(), {
+    x: anchorX,
+    y: anchorY,
+  });
 
   function rebuildRange(): ActiveRange {
-    activeRange = computeZoomedActiveRange(
-      options.baseRange,
-      comfortZoomScales[currentPreset],
-      { x: anchorX, y: anchorY },
-    );
+    activeRange = computeZoomedActiveRange(options.baseRange, effectiveZoom(), {
+      x: anchorX,
+      y: anchorY,
+    });
     return { ...activeRange };
   }
 
   return {
-    update(indexTip: NormalizedImageVec2 | null, handPresent: boolean): ActiveRange {
+    update(
+      indexTip: NormalizedImageVec2 | null,
+      handPresent: boolean,
+      apparentSpan?: number | null,
+    ): ActiveRange {
       if (
         !handPresent ||
         !indexTip ||
@@ -170,8 +216,28 @@ export function createComfortZoneTracker(options: ComfortZoneOptions): ComfortZo
       lastTip = { x: indexTip.x, y: indexTip.y };
 
       if (!isLocked) {
+        if (
+          currentPreset === 'auto' &&
+          apparentSpan !== null &&
+          apparentSpan !== undefined &&
+          Number.isFinite(apparentSpan) &&
+          apparentSpan > 0
+        ) {
+          const targetZoom = targetZoomForApparentSpan(apparentSpan);
+          if (!hasInitialSpan) {
+            hasInitialSpan = true;
+            smoothedAutoZoom = targetZoom;
+          } else {
+            smoothedAutoZoom += (targetZoom - smoothedAutoZoom) * autoZoomAlpha;
+          }
+        }
+        // Subtle downward bias (+0.025) when zoomed in so resting hands naturally held
+        // in the lower half of the comfortable camera zone map near gameplay Y = 0.52
+        // instead of clamping against `pointerY = 1.0`.
+        const restingBiasY = effectiveZoom() > 1.12 ? 0.024 : 0;
+        const targetY = clamp(indexTip.y + restingBiasY, base.top + 0.08, 1 - base.bottom - 0.08);
         anchorX += (indexTip.x - anchorX) * anchorAlpha;
-        anchorY += (indexTip.y - anchorY) * anchorAlpha;
+        anchorY += (targetY - anchorY) * anchorAlpha;
         return rebuildRange();
       }
 
@@ -195,7 +261,7 @@ export function createComfortZoneTracker(options: ComfortZoneOptions): ComfortZo
     },
 
     zoomScale(): number {
-      return comfortZoomScales[currentPreset];
+      return effectiveZoom();
     },
 
     setPreset(preset: ComfortZoomPreset): ActiveRange {

@@ -141,6 +141,9 @@ function readObservation(value: unknown): VisionObservation | null {
   if ('handScaleM' in value && typeof value.handScaleM === 'number' && Number.isFinite(value.handScaleM)) {
     observation.handScaleM = value.handScaleM;
   }
+  if ('apparentSpan' in value && typeof value.apparentSpan === 'number' && Number.isFinite(value.apparentSpan)) {
+    observation.apparentSpan = value.apparentSpan;
+  }
   if ('landmarks' in value && Array.isArray(value.landmarks)) {
     const landmarks = readLandmarks(value.landmarks);
     if (landmarks) {

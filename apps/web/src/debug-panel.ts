@@ -34,6 +34,8 @@ export interface DebugPanelOptions {
 
 export interface DebugPanel {
   visible(): boolean;
+  /** True only when the developer explicitly enables endless soak mode (disables 60s/3-strike auto-end). */
+  soakMode(): boolean;
   paint(frame: DebugFrame): void;
 }
 
@@ -59,11 +61,31 @@ export function mountDevelopmentDebug(parent: ParentNode, options?: DebugPanelOp
   visual.hidden = true;
   visual.setAttribute('aria-hidden', 'true');
 
-  parent.append(visual, overlay, toggle);
+  const soakToggle = document.createElement('button');
+  soakToggle.id = 'debug-soak-toggle';
+  soakToggle.type = 'button';
+  soakToggle.hidden = true;
+  soakToggle.textContent = 'Soak: Off';
+  soakToggle.title = 'Disable 60s timer and 3-strike round auto-end for long soak sessions';
+  soakToggle.setAttribute('aria-pressed', 'false');
+
+  parent.append(visual, overlay, toggle, soakToggle);
 
   let enabled = debugVisualDefaultEnabled;
+  let soakEnabled = false;
   const recordCanvas = options?.recordCanvas;
   const onVisibleChange = options?.onVisibleChange;
+
+  function syncSoakButton(): void {
+    soakToggle.hidden = !enabled;
+    soakToggle.setAttribute('aria-pressed', soakEnabled ? 'true' : 'false');
+    soakToggle.textContent = soakEnabled ? 'Soak: Endless' : 'Soak: Off';
+  }
+
+  soakToggle.addEventListener('click', () => {
+    soakEnabled = !soakEnabled;
+    syncSoakButton();
+  });
 
   function setEnabled(next: boolean): void {
     enabled = next;
@@ -71,9 +93,11 @@ export function mountDevelopmentDebug(parent: ParentNode, options?: DebugPanelOp
     overlay.hidden = !next;
     visual.hidden = !next;
     if (!next) {
+      soakEnabled = false;
       overlay.textContent = '';
       clearCanvas(visual);
     }
+    syncSoakButton();
     onVisibleChange?.(next);
   }
 
@@ -98,6 +122,9 @@ export function mountDevelopmentDebug(parent: ParentNode, options?: DebugPanelOp
   return {
     visible(): boolean {
       return enabled;
+    },
+    soakMode(): boolean {
+      return enabled && soakEnabled;
     },
     paint(frame: DebugFrame): void {
       if (!enabled) {

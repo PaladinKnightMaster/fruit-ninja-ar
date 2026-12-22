@@ -6,7 +6,12 @@ export {
   computeZoomedActiveRange,
   createComfortZoneTracker,
   defaultAnchorAlpha,
+  defaultAutoZoomAlpha,
   defaultSlashLockStep,
+  maxAutoZoomScale,
+  minAutoZoomScale,
+  referenceApparentSpan,
+  targetZoomForApparentSpan,
 } from './comfort-zone';
 export type {
   ComfortZoneOptions,

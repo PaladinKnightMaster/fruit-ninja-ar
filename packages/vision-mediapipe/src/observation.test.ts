@@ -7,6 +7,7 @@ describe('observationFromHandResult', () => {
     expect(INDEX_FINGER_TIP_LANDMARK).toBe(8);
     const landmarks = Array.from({ length: 21 }, () => ({ x: 0.1, y: 0.2, z: 0 }));
     landmarks[8] = { x: 0.42, y: 0.73, z: -0.01 };
+    landmarks[9] = { x: 0.1, y: 0.35, z: 0 };
 
     const observation = observationFromHandResult(
       {
@@ -21,6 +22,7 @@ describe('observationFromHandResult', () => {
       handPresent: true,
       confidence: 0.81,
       indexTip: { x: 0.42, y: 0.73 },
+      apparentSpan: expect.closeTo(0.15, 5),
       // ADR-018: the first hand only. The second hand in this payload is
       // ignored, exactly as its index tip is, so the wireframe and the pointer
       // always describe the same hand.
@@ -72,6 +74,22 @@ describe('observationFromHandResult', () => {
 
     expect(observation.tipVisibility).toBe(0.9);
     expect(observation.handScaleM).toBeCloseTo(0.09, 5);
+  });
+
+  it('computes 2D image-space apparentSpan between wrist (0) and middle MCP (9) for distance auto-zoom', () => {
+    const landmarks = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5, z: 0 }));
+    landmarks[0] = { x: 0.5, y: 0.62, z: 0 };
+    landmarks[9] = { x: 0.5, y: 0.44, z: 0 };
+
+    const observation = observationFromHandResult(
+      {
+        landmarks: [landmarks],
+        handedness: [[{ score: 0.92, index: 0, categoryName: 'Right', displayName: 'Right' }]],
+      },
+      15,
+    );
+
+    expect(observation.apparentSpan).toBeCloseTo(0.18, 5);
   });
 
   it('omits diagnostics when the payload carries no world landmarks', () => {
