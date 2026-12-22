@@ -18,6 +18,8 @@ jobs:
   build:
     name: Build static PWA bundle
     runs-on: ubuntu-latest
+    outputs:
+      pages_enabled: ${{ steps.configure_pages.outcome == 'success' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -37,10 +39,19 @@ jobs:
       - name: Build production web bundle
         run: pnpm build
 
-      - name: Configure GitHub Pages
+      - name: Upload production web bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: camera-slice-web-dist
+          path: dist/web
+
+      - name: Check if GitHub Pages is enabled
+        id: configure_pages
+        continue-on-error: true
         uses: actions/configure-pages@v5
 
       - name: Upload Pages artifact
+        if: steps.configure_pages.outcome == 'success'
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist/web
@@ -48,6 +59,7 @@ jobs:
   deploy:
     name: Publish over HTTPS
     needs: build
+    if: needs.build.outputs.pages_enabled == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
