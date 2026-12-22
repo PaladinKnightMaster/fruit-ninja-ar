@@ -58,11 +58,13 @@ import {
   readSavedAudioMuted,
   readSavedBladeStyle,
   readSavedComfortPreset,
+  readSavedDualBladeBeta,
   readSavedGameMode,
   recordBestScore,
   saveAudioMuted,
   saveBladeStyle,
   saveComfortPreset,
+  saveDualBladeBeta,
   saveGameMode,
 } from './round-rules';
 import { cameraChoiceLabel, mouseChoiceLabel, resultsSummary, roundAccuracyPercent } from './shell-flow';
@@ -168,6 +170,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
   try {
     let session: PlayableSession | null = null;
     let samples: FreshPointerGate = createFreshPointerGate();
+    let secondarySamples: FreshPointerGate = createFreshPointerGate();
     let phase: ShellPhase = 'menu';
     let roundSeed = 0;
     let shownScore = 0;
@@ -196,6 +199,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     let selectedGameMode: GameModeId = readSavedGameMode();
     let currentComfortPreset: ComfortZoomPreset = readSavedComfortPreset();
     let selectedBladeStyle: BladeStyleId = readSavedBladeStyle();
+    let dualBladeBeta = readSavedDualBladeBeta();
     let bestScore = readBestScore(undefined, selectedGameMode);
     let audioMuted = readSavedAudioMuted();
     activeScene.setAudioMuted(audioMuted);
@@ -208,6 +212,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
     const modePills = Array.from(document.querySelectorAll<HTMLButtonElement>('.mode-pill'));
     const bladeDescription = document.querySelector<HTMLElement>('#blade-description');
     const bladePills = Array.from(document.querySelectorAll<HTMLButtonElement>('.blade-pill'));
+    const dualBladeToggle = document.querySelector<HTMLButtonElement>('#dual-blade-toggle');
     const audioMuteToggle = document.querySelector<HTMLButtonElement>('#audio-mute-toggle');
     const resultsHeading = document.querySelector<HTMLElement>('#results-heading');
     const resultsNewBest = document.querySelector<HTMLElement>('#results-new-best');
@@ -339,6 +344,39 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         syncBladeLockerUi();
       });
     }
+
+    function syncDualBladeUi(): void {
+      if (!dualBladeToggle) {
+        return;
+      }
+      dualBladeToggle.setAttribute('aria-pressed', dualBladeBeta ? 'true' : 'false');
+      dualBladeToggle.textContent = dualBladeBeta
+        ? 'Dual-Blade (2 Hands) · BETA: ON'
+        : 'Dual-Blade (2 Hands) · BETA: OFF';
+    }
+    syncDualBladeUi();
+
+    dualBladeToggle?.addEventListener('click', () => {
+      dualBladeBeta = !dualBladeBeta;
+      saveDualBladeBeta(dualBladeBeta);
+      syncDualBladeUi();
+      if (camera !== null) {
+        selection.useCamera = false;
+        void camera.stop();
+        void vision?.stop();
+        camera = null;
+        vision = null;
+        grantedCaptureSize = null;
+        delete nodes.menu.dataset['cameraHandsfree'];
+        slashRetryGate.close();
+        if (slashRetryOrb) {
+          slashRetryOrb.hidden = true;
+        }
+        handRadar.setVisible(false);
+        nodes.startCamera.disabled = false;
+        nodes.startCamera.textContent = cameraChoiceLabel;
+      }
+    });
     let recenteredFlashUntilMs = 0;
     const selection: CameraPointerSelection = { useCamera: false };
 
@@ -511,6 +549,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         },
       });
       samples = createFreshPointerGate();
+      secondarySamples = createFreshPointerGate();
       phase = 'playing';
       shownScore = 0;
       slicedCount = 0;
@@ -667,7 +706,12 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
       const frameNowMs = browserClock.nowMs();
       if ((phase === 'results' || phase === 'menu') && selection.useCamera && camera !== null) {
         const cameraPointer = camera.getLatest();
-        const retryStep = slashRetryGate.step(cameraPointer, frameNowMs);
+        const secondaryPointer = dualBladeBeta ? camera.getSecondaryLatest() : null;
+        const primaryRetry = slashRetryGate.step(cameraPointer, frameNowMs);
+        const retryStep =
+          !primaryRetry.triggered && secondaryPointer?.slashActive
+            ? slashRetryGate.step(secondaryPointer, frameNowMs)
+            : primaryRetry;
         if (slashRetryOrb && slashRetryLabel) {
           slashRetryOrb.hidden = !retryStep.visible;
           slashRetryOrb.dataset['armed'] = retryStep.armed ? 'true' : 'false';
@@ -683,6 +727,12 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
             preset: camera.comfortPreset(),
             zoomScale: camera.zoomScale(),
             landmarks: camera.latestLandmarks(),
+            ...(dualBladeBeta
+              ? {
+                  secondaryPointer,
+                  secondaryLandmarks: camera.latestSecondaryLandmarks(),
+                }
+              : {}),
             anchor: camera.comfortAnchor(),
             locked: camera.comfortLocked(),
             recenteredFlash: frameNowMs < recenteredFlashUntilMs,
@@ -700,6 +750,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         return {
           activeFruits: [],
           pointer: cameraPointer,
+          ...(secondaryPointer ? { secondaryPointer } : {}),
           events: [],
           nowMs: frameNowMs,
           bladeStyle: selectedBladeStyle,
@@ -714,7 +765,16 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         provider.getLatest(),
         touchProvider.getLatest(),
       );
-      const advanced = advancePlayableFrame(session, samples.push(latest), frameNowMs);
+      const secondaryLatest =
+        selection.useCamera && camera !== null && dualBladeBeta
+          ? camera.getSecondaryLatest()
+          : null;
+      const advanced = advancePlayableFrame(
+        session,
+        samples.push(latest),
+        frameNowMs,
+        secondarySamples.push(secondaryLatest),
+      );
       const allFruits = session.fruits();
       const specialEffects = session.specialEffectState();
       const bombHitThisFrame = advanced.frame.events.some((event) => {
@@ -785,6 +845,12 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
           preset: camera?.comfortPreset() ?? currentComfortPreset,
           ...(camera ? { zoomScale: camera.zoomScale() } : {}),
           landmarks: camera?.latestLandmarks() ?? null,
+          ...(selection.useCamera && camera !== null && dualBladeBeta
+            ? {
+                secondaryPointer: secondaryLatest,
+                secondaryLandmarks: camera.latestSecondaryLandmarks(),
+              }
+            : {}),
           anchor: camera?.comfortAnchor() ?? null,
           locked: camera?.comfortLocked() ?? false,
           recenteredFlash: browserClock.nowMs() < recenteredFlashUntilMs,
@@ -860,6 +926,7 @@ async function startMouseScene(gameCanvas: HTMLCanvasElement, nodes: ShellNodes)
         selection,
         cameraPreview?.enabled() ?? false,
         currentComfortPreset,
+        dualBladeBeta ? 2 : 1,
         (nextCamera, nextVision) => {
           camera = nextCamera;
           vision = nextVision;
@@ -1048,6 +1115,7 @@ async function enableCamera(
   selection: CameraPointerSelection,
   debugPreview: boolean,
   comfortPreset: ComfortZoomPreset,
+  numHands: 1 | 2,
   onReady: (camera: CameraPointerProvider, vision: IndexTipVision) => void,
   onReleased: () => void,
   /**
@@ -1060,6 +1128,7 @@ async function enableCamera(
   beginCameraStart(controls.button, controls.status);
   const vision = createIndexTipWorkerClient({
     minConfidence: defaultGameConfig.tracking.minConfidence,
+    numHands,
   });
   let streamEnded = false;
   const camera = createCameraPointerProvider({

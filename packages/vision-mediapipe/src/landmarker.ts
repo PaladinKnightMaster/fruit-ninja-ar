@@ -18,6 +18,8 @@ export interface HandDetectorOptions {
   wasmBaseUrl?: string;
   minConfidence?: number;
   preferredDelegate?: HandDetectorDelegate;
+  /** Number of hands to detect (`1` default MVP, `2` in opt-in Beta Dual-Blade mode per ADR-020). */
+  numHands?: 1 | 2;
 }
 
 /**
@@ -70,6 +72,7 @@ export async function createHandDetector(
       options.wasmBaseUrl ?? TASKS_VISION_WASM_BASE,
     );
     const modelAssetPath = options.modelAssetPath ?? HAND_LANDMARKER_MODEL_URL;
+    const maxHands: 1 | 2 = options.numHands === 2 ? 2 : 1;
 
     let landmarker: HandLandmarkerLike | null = null;
     let chosenDelegate: HandDetectorDelegate = 'CPU';
@@ -83,7 +86,7 @@ export async function createHandDetector(
             delegate,
           },
           runningMode: 'VIDEO',
-          numHands: 1,
+          numHands: maxHands,
           minHandDetectionConfidence: minConfidence,
           minHandPresenceConfidence: minConfidence,
           minTrackingConfidence: minConfidence,
@@ -111,6 +114,7 @@ export async function createHandDetector(
           return observationFromHandResult(
             result as Parameters<typeof observationFromHandResult>[0],
             sourceTimestampMs,
+            maxHands,
           );
         } catch (error) {
           if (error instanceof VisionAdapterError) {

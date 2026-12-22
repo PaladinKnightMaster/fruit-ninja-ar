@@ -116,6 +116,20 @@ function stamped(observation: VisionObservation, sourceTimestampMs: number): Vis
   if (observation.landmarks) {
     next.landmarks = observation.landmarks.map((point) => ({ x: point.x, y: point.y }));
   }
+  if (observation.secondaryHand) {
+    const sec = observation.secondaryHand;
+    next.secondaryHand = {
+      handPresent: sec.handPresent,
+      confidence: sec.confidence,
+      ...(sec.indexTip ? { indexTip: { x: sec.indexTip.x, y: sec.indexTip.y } } : {}),
+      ...(sec.tipVisibility !== undefined ? { tipVisibility: sec.tipVisibility } : {}),
+      ...(sec.handScaleM !== undefined ? { handScaleM: sec.handScaleM } : {}),
+      ...(sec.apparentSpan !== undefined ? { apparentSpan: sec.apparentSpan } : {}),
+      ...(sec.landmarks
+        ? { landmarks: sec.landmarks.map((point) => ({ x: point.x, y: point.y })) }
+        : {}),
+    };
+  }
   return next;
 }
 

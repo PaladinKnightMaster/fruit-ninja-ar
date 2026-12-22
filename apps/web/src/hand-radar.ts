@@ -17,6 +17,8 @@ export interface HandRadarModel {
   deadBandTopY: number;
   pointerDot: { x: number; y: number; clamped: boolean } | null;
   wireframePoints: readonly { x: number; y: number }[] | null;
+  secondaryPointerDot?: { x: number; y: number; clamped: boolean } | null;
+  secondaryWireframePoints?: readonly { x: number; y: number }[] | null;
 }
 
 export function comfortZoomLabel(preset: ComfortZoomPreset, zoomScale?: number): string {
@@ -67,6 +69,8 @@ export function buildHandRadarModel(input: {
   preset: ComfortZoomPreset;
   zoomScale?: number;
   landmarks?: readonly NormalizedImageVec2[] | null;
+  secondaryPointer?: PointerState | null;
+  secondaryLandmarks?: readonly NormalizedImageVec2[] | null;
   anchor?: { x: number; y: number } | null;
   locked?: boolean;
   recenteredFlash?: boolean;
@@ -143,6 +147,31 @@ export function buildHandRadarModel(input: {
     }));
   }
 
+  const secondaryMark =
+    input.secondaryPointer && input.secondaryPointer.trackingState === 'tracked'
+      ? invertActiveRange(input.secondaryPointer.position, input.activeRange, input.mirrorX)
+      : null;
+
+  const secondaryPointerDot = secondaryMark
+    ? {
+        x: mirrorFrameX(secondaryMark.x, input.mirrorX),
+        y: secondaryMark.y,
+        clamped: secondaryMark.clamped,
+      }
+    : null;
+
+  let secondaryWireframePoints: readonly { x: number; y: number }[] | null = null;
+  if (
+    input.secondaryLandmarks &&
+    input.secondaryLandmarks.length === HAND_LANDMARK_COUNT &&
+    input.secondaryLandmarks.every((pt) => Number.isFinite(pt.x) && Number.isFinite(pt.y))
+  ) {
+    secondaryWireframePoints = input.secondaryLandmarks.map((pt) => ({
+      x: mirrorFrameX(pt.x, input.mirrorX),
+      y: pt.y,
+    }));
+  }
+
   if (input.recenteredFlash) {
     return {
       visible: true,
@@ -155,6 +184,8 @@ export function buildHandRadarModel(input: {
       deadBandTopY,
       pointerDot,
       wireframePoints,
+      secondaryPointerDot,
+      secondaryWireframePoints,
     };
   }
 
@@ -170,6 +201,8 @@ export function buildHandRadarModel(input: {
       deadBandTopY,
       pointerDot: null,
       wireframePoints,
+      secondaryPointerDot,
+      secondaryWireframePoints,
     };
   }
 
@@ -186,17 +219,21 @@ export function buildHandRadarModel(input: {
       deadBandTopY,
       pointerDot,
       wireframePoints,
+      secondaryPointerDot,
+      secondaryWireframePoints,
     };
   }
 
   const autoStatus =
-    input.preset === 'auto' && input.zoomScale !== undefined && Number.isFinite(input.zoomScale)
-      ? input.zoomScale <= 1.06
-        ? 'CLOSE · WIDE VIEW'
-        : input.zoomScale >= 1.62
-          ? 'FAR · AUTO ZOOMED'
-          : 'AUTO ZOOM · GOOD'
-      : 'HAND CENTERED';
+    secondaryPointerDot !== null
+      ? 'DUAL BLADE · 2 HANDS'
+      : input.preset === 'auto' && input.zoomScale !== undefined && Number.isFinite(input.zoomScale)
+        ? input.zoomScale <= 1.06
+          ? 'CLOSE · WIDE VIEW'
+          : input.zoomScale >= 1.62
+            ? 'FAR · AUTO ZOOMED'
+            : 'AUTO ZOOM · GOOD'
+        : 'HAND CENTERED';
 
   return {
     visible: true,
@@ -209,6 +246,8 @@ export function buildHandRadarModel(input: {
     deadBandTopY,
     pointerDot,
     wireframePoints,
+    secondaryPointerDot,
+    secondaryWireframePoints,
   };
 }
 
@@ -403,14 +442,17 @@ export function mountHandRadarHud(
         ctx.stroke();
       }
 
-      // 21-point mini hand wireframe + highlighted index finger chain (ADR-018)
-      if (model.wireframePoints) {
+      // 21-point mini hand wireframe + highlighted index finger chain (ADR-018 / ADR-020)
+      for (const wf of [model.wireframePoints, model.secondaryWireframePoints]) {
+        if (!wf) {
+          continue;
+        }
         ctx.strokeStyle = canPaintPip ? 'rgba(150, 255, 228, 0.75)' : 'rgba(130, 225, 205, 0.58)';
         ctx.lineWidth = 1.15;
         ctx.beginPath();
         for (const [a, b] of HAND_EDGES) {
-          const pa = model.wireframePoints[a];
-          const pb = model.wireframePoints[b];
+          const pa = wf[a];
+          const pb = wf[b];
           if (!pa || !pb) {
             continue;
           }
@@ -424,8 +466,8 @@ export function mountHandRadarHud(
         ctx.lineWidth = 1.85;
         ctx.beginPath();
         for (const [a, b] of INDEX_CHAIN_EDGES) {
-          const pa = model.wireframePoints[a];
-          const pb = model.wireframePoints[b];
+          const pa = wf[a];
+          const pb = wf[b];
           if (!pa || !pb) {
             continue;
           }
@@ -436,22 +478,25 @@ export function mountHandRadarHud(
 
         // Landmark joint dots
         ctx.fillStyle = 'rgba(200, 245, 230, 0.85)';
-        for (const pt of model.wireframePoints) {
+        for (const pt of wf) {
           ctx.beginPath();
           ctx.arc(pt.x * w, pt.y * h, 1.35, 0, Math.PI * 2);
           ctx.fill();
         }
       }
 
-      // Index fingertip dot
-      if (model.pointerDot) {
-        const px = model.pointerDot.x * w;
-        const py = model.pointerDot.y * h;
+      // Index fingertip dots (primary + optional Dual-Blade secondary)
+      for (const dot of [model.pointerDot, model.secondaryPointerDot]) {
+        if (!dot) {
+          continue;
+        }
+        const px = dot.x * w;
+        const py = dot.y * h;
         ctx.beginPath();
         ctx.arc(px, py, 3.8, 0, Math.PI * 2);
-        ctx.fillStyle = model.pointerDot.clamped ? '#ffb830' : '#5eff9e';
+        ctx.fillStyle = dot.clamped ? '#ffb830' : '#5eff9e';
         ctx.fill();
-        if (model.pointerDot.clamped) {
+        if (dot.clamped) {
           ctx.beginPath();
           ctx.arc(px, py, 6.5, 0, Math.PI * 2);
           ctx.strokeStyle = '#ffb830';

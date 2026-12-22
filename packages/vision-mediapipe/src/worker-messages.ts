@@ -1,4 +1,8 @@
-import type { NormalizedImageVec2, VisionObservation } from '@camera-slice/contracts';
+import type {
+  NormalizedImageVec2,
+  SecondaryHandObservation,
+  VisionObservation,
+} from '@camera-slice/contracts';
 import { VisionAdapterError } from './errors';
 import { HAND_LANDMARK_COUNT } from './observation';
 
@@ -8,6 +12,7 @@ export type VisionWorkerRequest =
       modelAssetPath: string;
       wasmBaseUrl: string;
       minConfidence: number;
+      numHands?: 1 | 2;
     }
   | {
       type: 'frame';
@@ -42,6 +47,9 @@ export function parseVisionWorkerRequest(data: unknown): VisionWorkerRequest | n
       modelAssetPath: data.modelAssetPath,
       wasmBaseUrl: data.wasmBaseUrl,
       minConfidence: data.minConfidence,
+      ...('numHands' in data && (data.numHands === 1 || data.numHands === 2)
+        ? { numHands: data.numHands }
+        : {}),
     };
   }
   if (data.type === 'frame') {
@@ -150,7 +158,63 @@ function readObservation(value: unknown): VisionObservation | null {
       observation.landmarks = landmarks;
     }
   }
+  if ('secondaryHand' in value && typeof value.secondaryHand === 'object' && value.secondaryHand !== null) {
+    const secondary = readSecondaryHand(value.secondaryHand);
+    if (secondary) {
+      observation.secondaryHand = secondary;
+    }
+  }
   return observation;
+}
+
+function readSecondaryHand(value: unknown): SecondaryHandObservation | null {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('handPresent' in value) ||
+    !('confidence' in value) ||
+    typeof value.handPresent !== 'boolean' ||
+    typeof value.confidence !== 'number'
+  ) {
+    return null;
+  }
+  const secondary: SecondaryHandObservation = {
+    handPresent: value.handPresent,
+    confidence: value.confidence,
+  };
+  if ('indexTip' in value && typeof value.indexTip === 'object' && value.indexTip !== null) {
+    const tip = value.indexTip;
+    if (
+      'x' in tip &&
+      'y' in tip &&
+      typeof tip.x === 'number' &&
+      typeof tip.y === 'number' &&
+      Number.isFinite(tip.x) &&
+      Number.isFinite(tip.y)
+    ) {
+      secondary.indexTip = { x: tip.x, y: tip.y };
+    }
+  }
+  if (
+    'tipVisibility' in value &&
+    typeof value.tipVisibility === 'number' &&
+    Number.isFinite(value.tipVisibility)
+  ) {
+    secondary.tipVisibility = value.tipVisibility;
+  }
+  if ('handScaleM' in value && typeof value.handScaleM === 'number' && Number.isFinite(value.handScaleM)) {
+    secondary.handScaleM = value.handScaleM;
+  }
+  if ('apparentSpan' in value && typeof value.apparentSpan === 'number' && Number.isFinite(value.apparentSpan)) {
+    secondary.apparentSpan = value.apparentSpan;
+  }
+  if ('landmarks' in value && Array.isArray(value.landmarks)) {
+    const landmarks = readLandmarks(value.landmarks);
+    if (landmarks) {
+      secondary.landmarks = landmarks;
+    }
+  }
+  return secondary;
 }
 
 /**

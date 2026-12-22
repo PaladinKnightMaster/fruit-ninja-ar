@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-09-24
+- **Superseded by:** Partially superseded by ADR-020 (Opt-In Beta Dual-Blade Two-Hand Camera Mode; `numHands: 1` remains default)
 
 ## Context
 

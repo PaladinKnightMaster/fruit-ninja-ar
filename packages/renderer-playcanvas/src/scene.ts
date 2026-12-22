@@ -108,6 +108,8 @@ export interface SceneFrame {
   comboStreak?: number;
   /** Optional equipped Dojo blade style (`steel`, `bamboo`, `sakura`, `frost`, `dragon`). */
   bladeStyle?: BladeStyleId;
+  /** Optional secondary hand pointer when Dual-Blade Beta mode (`numHands: 2`, ADR-020) is active. */
+  secondaryPointer?: PointerState | null;
 }
 
 /**
@@ -290,6 +292,7 @@ export async function createMinimalMouseScene(
       createSplatter(name, library, splatterMaterials, app),
     );
     const pointer = createSphere(pointerSlotName, stylePointerMaterials.steel, app);
+    const secondaryPointer = createSphere('pointer-secondary', stylePointerMaterials.bamboo, app);
     const trailEntities = trailSlotNames.map((name) =>
       createDisc(name, library, styleTrailMaterials.steel, app),
     );
@@ -301,6 +304,7 @@ export async function createMinimalMouseScene(
     let activeVisuals: readonly ActiveFruitVisual[] = [];
     let hitVisuals: readonly HitFeedbackVisual[] = [];
     let trail: TrailPoint[] = [];
+    let secondaryTrail: TrailPoint[] = [];
     let smoothedParallaxX = 0;
     let smoothedParallaxY = 0;
     let bombShakeUntilMs = 0;
@@ -329,6 +333,7 @@ export async function createMinimalMouseScene(
         hide(slot.halfB.entity);
       }
       hide(pointer);
+      hide(secondaryPointer);
       for (const entity of trailEntities) {
         hide(entity);
       }
@@ -355,10 +360,21 @@ export async function createMinimalMouseScene(
         hitSlots.length,
         (fruitId) => motionForFruit(fruitId, activeVisuals, previousActive),
       );
-      trail = presentSlashTrail(trail, frame.pointer, trailEntities.length);
+      const hasSecondary = frame.secondaryPointer != null;
+      const primaryTrailCap = hasSecondary
+        ? Math.floor(trailEntities.length / 2)
+        : trailEntities.length;
+      const secondaryTrailCap = trailEntities.length - primaryTrailCap;
+      trail = presentSlashTrail(trail, frame.pointer, primaryTrailCap);
+      secondaryTrail = hasSecondary
+        ? presentSlashTrail(secondaryTrail, frame.secondaryPointer ?? null, secondaryTrailCap)
+        : [];
       try {
         sliceAudio.playEvents(frame.events);
         sliceAudio.playWhoosh(frame.pointer, frame.bladeStyle);
+        if (frame.secondaryPointer) {
+          sliceAudio.playWhoosh(frame.secondaryPointer, frame.bladeStyle);
+        }
         let spawnedCount = 0;
         let missedCount = 0;
         for (const event of frame.events) {
@@ -420,18 +436,42 @@ export async function createMinimalMouseScene(
       placeSplatters(splatterSlots, hitVisuals, frame.nowMs, viewAspect, splatterMaterials);
       placeFlashes(flashEntities, hitVisuals, frame.nowMs, viewAspect);
       placeSparks(sparkEntities, hitVisuals, frame.nowMs, viewAspect, juiceSparkMaterials, sparkMaterial);
-      placeTrail(
-        trailEntities,
-        trail,
-        viewAspect,
-        activeTrailMaterial,
-        bladePalette.widthBoost,
-      );
+      if (hasSecondary) {
+        placeTrail(
+          trailEntities.slice(0, primaryTrailCap),
+          trail,
+          viewAspect,
+          activeTrailMaterial,
+          bladePalette.widthBoost,
+        );
+        placeTrail(
+          trailEntities.slice(primaryTrailCap),
+          secondaryTrail,
+          viewAspect,
+          activeTrailMaterial,
+          bladePalette.widthBoost,
+        );
+      } else {
+        placeTrail(
+          trailEntities,
+          trail,
+          viewAspect,
+          activeTrailMaterial,
+          bladePalette.widthBoost,
+        );
+      }
       placePointer(
         pointer,
         presentPointer(frame.pointer, frame.nowMs),
         viewAspect,
         frame.pointer?.slashActive === true,
+        activePointerMaterial,
+      );
+      placePointer(
+        secondaryPointer,
+        presentPointer(frame.secondaryPointer ?? null, frame.nowMs),
+        viewAspect,
+        frame.secondaryPointer?.slashActive === true,
         activePointerMaterial,
       );
     }

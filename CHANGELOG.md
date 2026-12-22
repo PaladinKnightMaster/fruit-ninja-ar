@@ -1,5 +1,9 @@
 # Documentation Changelog
 
+## 2026-12-22 — Opt-In Beta Dual-Blade Two-Hand Camera Mode (ADR-020)
+
+Added ADR-020 partially superseding ADR-003 and ADR-004 when the player opts into Beta Dual-Blade Mode (`numHands: 2`), enabling simultaneous left- and right-hand index-fingertip slicing with nearest-neighbor hand association while keeping `numHands: 1` as the default.
+
 ## 2026-11-29 — Apparent-span distance auto-zoom & opt-in player framing PiP (ADR-019)
 
 Added ADR-019: `VisionObservation.apparentSpan` drives continuous camera-distance Comfort-Zone auto-zoom (`1.00×..1.85×`, locked during slashes), and the player-facing Hand Radar HUD gains an opt-in mirrored `Cam PiP` framing check while keeping privacy wireframe mode on by default.

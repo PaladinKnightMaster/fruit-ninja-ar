@@ -96,4 +96,37 @@ describe('advancePlayableFrame', () => {
     expect(advanced.score).toBe(10);
     expect(advanced.score).toBe(session.score());
   });
+
+  it('evaluates simultaneous primary and secondary pointers in Dual-Blade mode (ADR-020) without double-stepping kinematics', () => {
+    const { session } = sessionWith(3);
+    session.spawnFruit({
+      id: 'left-fruit',
+      position: { x: 0.25, y: 0.3 },
+      velocity: { x: 0, y: 0 },
+    });
+    session.spawnFruit({
+      id: 'right-fruit',
+      position: { x: 0.75, y: 0.7 },
+      velocity: { x: 0, y: 0 },
+    });
+
+    const leftSlash: PointerState = {
+      ...slash(),
+      previousPosition: { x: 0.1, y: 0.3 },
+      position: { x: 0.4, y: 0.3 },
+    };
+    const rightSlash: PointerState = {
+      ...slash(),
+      previousPosition: { x: 0.6, y: 0.7 },
+      position: { x: 0.9, y: 0.7 },
+    };
+
+    const advanced = advancePlayableFrame(session, leftSlash, 16, rightSlash);
+    const slicedIds = advanced.frame.events.flatMap((event) =>
+      event.type === 'fruit-sliced' ? [event.payload.fruitId] : [],
+    );
+    expect(slicedIds).toEqual(['left-fruit', 'right-fruit']);
+    expect(advanced.score).toBe(6);
+    expect(advanced.frame.secondaryPointer).toEqual(rightSlash);
+  });
 });

@@ -414,6 +414,30 @@ export function saveAudioMuted(
 }
 
 export const savedBladeStyleStorageKey = 'camera-slice.blade-style.v1';
+export const savedDualBladeBetaStorageKey = 'camera-slice.dual-blade-beta.v1';
+
+/** Reads the opt-in Dual-Blade Two-Hand Beta flag (ADR-020). Defaults to `false`. */
+export function readSavedDualBladeBeta(storage: StorageLike | null = defaultStorage()): boolean {
+  if (!storage) {
+    return false;
+  }
+  try {
+    return storage.getItem(savedDualBladeBetaStorageKey) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveDualBladeBeta(
+  enabled: boolean,
+  storage: StorageLike | null = defaultStorage(),
+): void {
+  try {
+    storage?.setItem?.(savedDualBladeBetaStorageKey, enabled ? 'true' : 'false');
+  } catch {
+    // Ignore storage errors.
+  }
+}
 
 /** Returns the highest saved personal-best score across Arcade, Classic, and Zen. */
 export function readMaxBestScore(storage: StorageLike | null = defaultStorage()): number {

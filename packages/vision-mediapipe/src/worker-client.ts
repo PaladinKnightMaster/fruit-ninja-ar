@@ -95,6 +95,7 @@ export function createIndexTipWorkerClient(options: IndexTipVisionOptions = {}):
           modelAssetPath: options.modelAssetPath ?? HAND_LANDMARKER_MODEL_URL,
           wasmBaseUrl: options.wasmBaseUrl ?? TASKS_VISION_WASM_BASE,
           minConfidence: options.minConfidence ?? 0.5,
+          ...(options.numHands === 2 ? { numHands: 2 } : {}),
         });
       });
       return ready;

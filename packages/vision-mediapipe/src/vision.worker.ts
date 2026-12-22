@@ -64,6 +64,7 @@ attachIndexTipWorker(
         modelAssetPath: init.modelAssetPath,
         wasmBaseUrl: init.wasmBaseUrl,
         minConfidence: init.minConfidence,
+        ...(init.numHands === 2 ? { numHands: 2 } : {}),
       });
     },
   },

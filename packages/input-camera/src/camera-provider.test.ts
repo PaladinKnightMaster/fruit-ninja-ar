@@ -189,6 +189,71 @@ describe('camera pointer quality', () => {
       trackingTransitions: 1,
     });
   });
+
+  it('tracks a secondary hand in Dual-Blade mode (ADR-020), preserves slot identity across array swaps, and disables slash on loss', async () => {
+    const camera = createCameraPointerProvider({
+      tracking,
+      minSpeed: 0.001,
+      liveCamera: false,
+    });
+    await camera.start();
+
+    // Frame 1: Left hand at x=0.2, Right hand at x=0.8
+    camera.pushObservation(
+      {
+        sourceTimestampMs: 100,
+        handPresent: true,
+        confidence: 0.95,
+        indexTip: { x: 0.2, y: 0.5 },
+        secondaryHand: {
+          handPresent: true,
+          confidence: 0.92,
+          indexTip: { x: 0.8, y: 0.5 },
+        },
+      },
+      110,
+    );
+
+    expect(camera.getLatest()?.position.x).toBeCloseTo(0.2, 2);
+    expect(camera.getSecondaryLatest()?.position.x).toBeCloseTo(0.8, 2);
+
+    // Frame 2: MediaPipe swaps landmarks[0] and landmarks[1] order, while each hand moved slightly
+    camera.pushObservation(
+      {
+        sourceTimestampMs: 120,
+        handPresent: true,
+        confidence: 0.93,
+        indexTip: { x: 0.82, y: 0.48 },
+        secondaryHand: {
+          handPresent: true,
+          confidence: 0.94,
+          indexTip: { x: 0.22, y: 0.48 },
+        },
+      },
+      130,
+    );
+
+    // Nearest-neighbor association keeps primary near 0.22 and secondary near 0.82
+    expect(camera.getLatest()?.position.x).toBeLessThan(0.35);
+    expect(camera.getSecondaryLatest()?.position.x).toBeGreaterThan(0.65);
+
+    // Frame 3: Second hand leaves frame -> secondary slashActive & continuous immediately become false
+    camera.pushObservation(
+      {
+        sourceTimestampMs: 140,
+        handPresent: true,
+        confidence: 0.95,
+        indexTip: { x: 0.24, y: 0.48 },
+      },
+      150,
+    );
+
+    expect(camera.getSecondaryLatest()).toMatchObject({
+      trackingState: 'temporarily-lost',
+      slashActive: false,
+      continuous: false,
+    });
+  });
 });
 
 describe('camera vision failures', () => {
